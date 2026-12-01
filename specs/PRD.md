@@ -32,7 +32,9 @@ promise. **[U]**
 - Fit-first input (stack/reach as inputs). First release takes builder dimensions only;
   stack and reach are derived and shown. Fit-first is a **firm** future feature, so the
   first release must not make it hard (section 8). **[U]**
-- Mitre templates: separate mitre calculators exist and are used instead. **[U]**
+- Mitre templates: use a separate mitre template generator, such as
+  https://miter.sketchabike.com/ (source: https://github.com/sketchabike/miter-template);
+  the README links to it. **[U]**
 - Tiling or plotting the PDF: the user's job. **[U]**
 - Cut list: later, may be a companion tool. **[U]**
 - BikeCAD export: later, but a **firm** future requirement (jigs need it); a separate tool

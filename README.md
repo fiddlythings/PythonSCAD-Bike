@@ -9,8 +9,10 @@ sheet: page 1 is the side elevation, page 2 the rear triangle in plan with
 true-length views of the stays. A command line does the same from a design
 file.
 
-It does not make mitre templates, and tiling or plotting the full-size PDF is
-up to you.
+For tube mitre templates, use the Sketchabike miter template generator:
+[miter.sketchabike.com](https://miter.sketchabike.com/)
+([source](https://github.com/sketchabike/miter-template)). Tiling or plotting
+the full-size PDF is up to you.
 
 ## Requirements
 
