@@ -205,7 +205,7 @@ def test_title_block_3d_stay_lengths(hw1):
     _, path, _ = hw1
     text = pdf_tools.text(path, page=1)
     for label, value in (("Chainstay tube, true 3D", "421.9"),
-                         ("Seat stay tube, true 3D", "486.7"),
+                         ("Seat stay tube, true 3D", f"{HW1['seat_stay_length_3d']:.1f}"),
                          ("Fork blade tube, true 3D", "370.3")):
         assert re.search(re.escape(label) + r"\s+" + re.escape(value), text), label
     for ambiguous in ("Chainstay length", "Seat stay length", "Fork blade length"):

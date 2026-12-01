@@ -19,7 +19,7 @@ def test_hw1_diamond_stays():
     x, z = HW1["seat_stay_junction"]
     assert f.nodes["ss_top"] == pytest.approx((x, 0.0, z), abs=0.01)
     assert f.numbers["tube_length:chainstay_l"] == pytest.approx(421.948, abs=0.01)
-    assert f.numbers["tube_length:seat_stay_l"] == pytest.approx(486.668, abs=0.01)
+    assert f.numbers["tube_length:seat_stay_l"] == pytest.approx(HW1["seat_stay_length_3d"], abs=0.01)
 
 
 def test_hw2_hellenic_stays():
@@ -28,7 +28,7 @@ def test_hw2_hellenic_stays():
     x, z = HW2["seat_stay_junction"]
     assert f.layout == "hellenic"
     assert f.nodes["ss_top"] == pytest.approx((x, 0.0, z), abs=0.01)
-    assert f.numbers["tube_length:seat_stay_l"] == pytest.approx(579.892, abs=0.01)
+    assert f.numbers["tube_length:seat_stay_l"] == pytest.approx(HW2["seat_stay_length_3d"], abs=0.01)
     assert f.numbers["tube_length:chainstay_l"] == pytest.approx(421.948, abs=0.01)
 
 

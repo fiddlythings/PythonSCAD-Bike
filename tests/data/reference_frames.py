@@ -68,10 +68,10 @@ HW1 = {
         "trail": 63.157,
         "bb_height": 270.000,
     },
-    # PRD 5.4.
+    # PRD 5.4; the seat stay lengths are for ss_spacing_top 40 (PRD 5.2 default).
     "seat_stay_junction": (-144.724, 473.371),
     "chainstay_length_3d": 421.948,
-    "seat_stay_length_3d": 486.668,
+    "seat_stay_length_3d": 487.099,
     "tolerance": 0.01,
 }
 
@@ -81,7 +81,7 @@ HW2 = {
     "numbers": HW1["numbers"],
     "seat_stay_junction": (-32.258, 504.617),
     "chainstay_length_3d": 421.948,
-    "seat_stay_length_3d": 579.892,
+    "seat_stay_length_3d": 580.254,
     "tolerance": 0.01,
 }
 

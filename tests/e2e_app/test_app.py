@@ -180,7 +180,7 @@ def test_both_layouts(out):
     """FR-2, FR-6 (PRD 7 both layouts): the defaults' dock equals the core's numbers;
     with HW-1's O.L.D. and stay spacings typed in (rear_old 123, front_old 94, spacings
     129: the note on O.L.D. in specs/reference-frames.md) the dock shows HW-1's seat stay
-    tube length; choosing Hellenic in the panel changes it to HW-2's hand-worked 579.9 mm,
+    tube length; choosing Hellenic in the panel changes it to HW-2's hand-worked 580.3 mm,
     and every number equals the core's for HW-2."""
     with session(out) as app:
         assert_numbers(app.numbers(), defaults())
@@ -192,7 +192,7 @@ def test_both_layouts(out):
         c = app.choose("layout", options(layout), "Hellenic")
         app.screenshot("hellenic")
         numbers = parse_numbers(c["text"])
-        assert numbers[SEAT_STAY] == round(HW2["seat_stay_length_3d"], 1) == 579.9
+        assert numbers[SEAT_STAY] == round(HW2["seat_stay_length_3d"], 1) == 580.3
         assert_numbers(numbers, HW2["values"])
 
 

@@ -33,7 +33,10 @@ WIDTH_PT = {"outline": 0.35 * PT, "centre": 0.25 * PT, "dim": 0.18 * PT}  # FR-2
 CASES = dict(SIDE_CASES)
 for _name, _base, _changes in (
         ("ss_spacing_top=10", "HW-1", {"ss_spacing_top": 10.0}),
-        ("ss_spacing_top=150", "HW-1", {"ss_spacing_top": 150.0}),
+        # FR-5: the widest spacing whose stays still overlap the seat tube by 1 mm, with
+        # both ODs at their range end (60 + 60 - 2).
+        ("ss_spacing_top=118", "HW-1", {"ss_spacing_top": 118.0, "seat_tube_od": 60.0,
+                                        "seat_stay_od": 60.0}),
         ("cs_spacing_bb=10", "HW-1", {"cs_spacing_bb": 10.0}),
         # FR-5/FR-11: the narrowest O.L.D. with the stay ends on the plates' inner faces,
         # and the widest O.L.D. with the stay spacings at their range end.
@@ -45,7 +48,11 @@ for _name, _base, _changes in (
         ("bb_shell_width=120", "HW-1", {"bb_shell_width": 120.0, "cs_spacing_bb": 120.0,
                                         "bb_shell_od": 60.0}),
         ("seat_stay_offset=300", "HW-1", {"seat_stay_offset": 300.0}),
-        ("hellenic_offset=0", "HW-2", {"hellenic_offset": 0.0}),
+        # FR-5: offset 0 puts the stay tops on the seat tube axis, so they clear it only
+        # when spacing / 2 >= (28.6 + 16) / 2, and still overlap the top tube: 45 with a
+        # 31.8 top tube (limit 31.8 + 16 - 2 = 45.8).
+        ("hellenic_offset=0", "HW-2", {"hellenic_offset": 0.0, "ss_spacing_top": 45.0,
+                                       "top_tube_od": 31.8}),
         ("hellenic_offset=300", "HW-2", {"hellenic_offset": 300.0})):
     CASES[f"{_base} {_name}"] = dict(SIDE_CASES[_base], **_changes)
 
@@ -162,7 +169,7 @@ def test_plan_labels(hw1):
     _, path, _ = hw1
     text = pdf_tools.text(path, page=2)
     for label in ("O.L.D. 123.0", "CS @BB 48.0", "CS @dropout 129.0", "SS @dropout 129.0",
-                  "SS @top 50.0"):
+                  "SS @top 40.0"):
         assert label in text, label
 
 
