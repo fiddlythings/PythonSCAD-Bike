@@ -169,7 +169,7 @@ def test_plan_labels(hw1):
     _, path, _ = hw1
     text = pdf_tools.text(path, page=2)
     for label in ("O.L.D. 123.0", "CS @BB 48.0", "CS @dropout 129.0", "SS @dropout 129.0",
-                  "SS @top 40.0"):
+                  "SS @top 28.6"):
         assert label in text, label
 
 

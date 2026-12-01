@@ -85,23 +85,30 @@ CLEARANCE = ("ss_spacing_top", "ss_spacing_dropout", "hellenic_offset", "seat_tu
 
 
 @pytest.mark.parametrize("overrides", [
-    {"hellenic_offset": 10}, {"hellenic_offset": 0}, {"seat_stay_od": 35.1}])
+    {"ss_spacing_top": 40, "hellenic_offset": 10},
+    {"ss_spacing_top": 40, "hellenic_offset": 0},
+    {"ss_spacing_top": 40, "seat_stay_od": 35.1},
+    {"seat_stay_od": 26.4}])
 def test_hellenic_stays_hit_seat_tube(overrides):
     """FR-5: a Hellenic is invalid when the shortest 3D distance between a seat stay's
     centre line and the seat tube's (segments, node to node) is less than (seat_tube_od +
-    seat_stay_od) / 2, reported against the five clearance inputs. Hand values at the PRD
-    defaults (ss_spacing_top 40, ss_spacing_dropout 141): hellenic_offset 10 gives 21.094
-    mm, 0 gives 20.000 (the stay tops sit on the seat tube axis), both < 22.3; offset 120
-    gives 31.804 < (28.6 + 35.1) / 2 = 31.85."""
+    seat_stay_od) / 2, reported against the five clearance inputs. Hand values (PRD 5.2
+    defaults otherwise, ss_spacing_dropout 141): with ss_spacing_top 40, hellenic_offset 10
+    gives 21.094 mm and 0 gives 20.000 (the stay tops sit on the seat tube axis), both <
+    22.3, and offset 120 gives 31.804 < (28.6 + 35.1) / 2 = 31.85; at the default spacing
+    28.6, offset 120 gives 27.444 < (28.6 + 26.4) / 2 = 27.5."""
     _only(_problems(layout="hellenic", **overrides), *CLEARANCE)
 
 
 @pytest.mark.parametrize("overrides", [
-    {}, {"hellenic_offset": 20}, {"hellenic_offset": 30}, {"seat_stay_od": 35.0}])
+    {}, {"seat_stay_od": 26.2}, {"ss_spacing_top": 40, "hellenic_offset": 20},
+    {"ss_spacing_top": 40, "hellenic_offset": 30},
+    {"ss_spacing_top": 40, "seat_stay_od": 35.0}])
 def test_hellenic_stays_clear_seat_tube(overrides):
-    """FR-5: Hellenic stays that clear the seat tube are valid. Hand values: offset 20
-    gives 22.305 mm and 30 gives 23.458, both >= 22.3; offset 120 gives 31.804 >=
-    (28.6 + 35) / 2 = 31.8. The defaults pass."""
+    """FR-5: Hellenic stays that clear the seat tube are valid. Hand values: the defaults
+    (spacing 28.6) give 27.444 mm >= 22.3, and >= (28.6 + 26.2) / 2 = 27.4; with spacing 40,
+    offset 20 gives 22.305 and 30 gives 23.458, both >= 22.3, and offset 120 gives 31.804 >=
+    (28.6 + 35) / 2 = 31.8."""
     frame, problems = check(dict(defaults(), layout="hellenic", **overrides))
     assert problems == [] and frame is not None
 
@@ -151,14 +158,14 @@ def test_stay_tops_overlap_their_tube(layout, tube):
                                            ("hellenic", "seat_tube_od")])
 def test_stay_top_rule_uses_the_joined_tube(layout, other):
     """FR-5: only the tube the stays join sets the limit: the other main tube's OD at its
-    minimum (10) does not make the default spacing 40 invalid (limit 28.6 + 16 - 2 =
+    minimum (10) does not make the default spacing 28.6 invalid (limit 28.6 + 16 - 2 =
     42.6)."""
     frame, problems = check(dict(defaults(), layout=layout, **{other: 10.0}))
     assert problems == [] and frame is not None
 
 
 def test_stay_top_defaults_overlap():
-    """FR-5, PRD 5.2: the default spacing 40 is within the default limit 42.6 on both
+    """FR-5, PRD 5.2: the default spacing 28.6 is within the default limit 42.6 on both
     layouts, and 42.6 is the boundary: 42.61 is invalid."""
     for layout in ("diamond", "hellenic"):
         assert validate(dict(defaults(), layout=layout, ss_spacing_top=42.6)) == []

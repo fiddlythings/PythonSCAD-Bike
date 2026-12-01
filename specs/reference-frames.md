@@ -242,7 +242,7 @@ seat_angle 73, seat_tube_length 540, seat_tube_extension 20, top_tube_length 550
 head_angle 72, head_tube_length 140, top_tube_head_offset 20, down_tube_head_offset 30,
 bb_drop 70, chainstay_length 420, fork_length 370, fork_rake 45, lower_stack 12, wheel
 radii 340/340, seat_stay_offset 25, hellenic_offset 120, cs_spacing_bb 48,
-cs_spacing_dropout 129, ss_spacing_dropout 129, ss_spacing_top 40.
+cs_spacing_dropout 129, ss_spacing_dropout 129, ss_spacing_top 28.6.
 
 Side-view nodes (x, z) in mm, shared by HW-1 and HW-2:
 
@@ -263,10 +263,9 @@ Derived numbers: stack 549.933, reach 390.757, effective_top_tube 558.889, top_t
 3.506°, seat_tube_ctc 520.000, down_tube_length 615.402, front_center 598.123, wheelbase
 1008.138, trail 63.157, bb_height 270.000.
 
-True 3D lengths: chainstay 421.948; seat stay 487.099 (HW-1 diamond), 580.254 (HW-2 Hellenic).
-The seat stay lengths are for `ss_spacing_top` 40 (the PRD 5.2 default; with the earlier
-default of 50 they were 486.668 and 579.892). No other hand value depends on it: the
-junctions are mid-plane points.
+True 3D lengths: chainstay 421.948; seat stay 487.653 (HW-1 diamond), 580.719 (HW-2 Hellenic).
+The seat stay lengths are for `ss_spacing_top` 28.6, the PRD 5.2 default. No other hand
+value depends on it: the junctions are mid-plane points.
 
 Tolerance for tests: 0.01 mm / 0.01° (same definitions, exact arithmetic).
 
