@@ -211,13 +211,23 @@ def segment_distance(p0: Vec3, p1: Vec3, q0: Vec3, q1: Vec3) -> float:
 
     d1, d2, r = sub(p1, p0), sub(q1, q0), sub(p0, q0)
     a, e, f = dot(d1, d1), dot(d2, d2), dot(d2, r)
-    c, b = dot(d1, r), dot(d1, d2)
-    denom = a * e - b * b
-    s = clamp((b * f - c * e) / denom) if denom > 0 else 0.0  # parallel: any s
-    t = (b * s + f) / e
-    if t < 0 or t > 1:  # clamp t and recompute s for that end of q
-        t = clamp(t)
-        s = clamp((b * t - c) / a)
+    eps = 1e-12
+    if a <= eps and e <= eps:  # both segments are points
+        return math.dist(p0, q0)
+    if a <= eps:  # p is a point: closest point on q
+        s, t = 0.0, clamp(f / e)
+    else:
+        c = dot(d1, r)
+        if e <= eps:  # q is a point: closest point on p
+            s, t = clamp(-c / a), 0.0
+        else:
+            b = dot(d1, d2)
+            denom = a * e - b * b
+            s = clamp((b * f - c * e) / denom) if denom > 0 else 0.0  # parallel: any s
+            t = (b * s + f) / e
+            if t < 0 or t > 1:  # clamp t and recompute s for that end of q
+                t = clamp(t)
+                s = clamp((b * t - c) / a)
     return math.dist([x + s * y for x, y in zip(p0, d1)], [x + t * y for x, y in zip(q0, d2)])
 
 

@@ -167,9 +167,12 @@ This is the first release.
 
 - Builder dimensions in only; stack and reach are derived, not inputs.
 - Straight fork blades, raked at the crown; straight stays.
-- Tubes in the 3D model meet on their centre lines; each tube end is mitred to the
-  outside of the tube, BB shell or crown it joins, with its bore left open. Stay ends at
-  the dropouts are not mitred, and the drawings do not include mitre templates.
+- Tubes in the 3D model run on their centre lines. Where a tube joins another (the
+  stays, seat tube and down tube at the BB shell; the top and down tubes at the head
+  tube; the top tube and seat stays at the seat tube, or the seat stays at the top tube
+  on a Hellenic; the fork blades at the crown) its end is mitred to the outside of that
+  part. Seat stay tops are capped; the head tube, steerer and stay ends at the dropouts
+  are not cut. The drawings do not include mitre templates.
 - No tube catalogue: tube sizes are typed in.
 
 Planned: a fit-first mode that takes stack and reach as inputs, and BikeCAD

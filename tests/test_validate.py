@@ -127,6 +127,20 @@ def test_segment_distance():
         pytest.approx(0.0)
 
 
+def test_segment_distance_degenerate():
+    """FR-5: a zero-length segment is a point, so the distance is point to segment (or
+    point to point), with no division by zero. Hand cases: point (5, 3, 0) to the x-axis
+    segment 0..10 is 3; point (13, 4, 0) to it is 5 (nearest the end); two points 3-4-0
+    apart are 5 apart; both ways round."""
+    seg = ((0, 0, 0), (10, 0, 0))
+    assert segment_distance((5, 3, 0), (5, 3, 0), *seg) == pytest.approx(3.0)
+    assert segment_distance(*seg, (5, 3, 0), (5, 3, 0)) == pytest.approx(3.0)
+    assert segment_distance((13, 4, 0), (13, 4, 0), *seg) == pytest.approx(5.0)
+    assert segment_distance(*seg, (13, 4, 0), (13, 4, 0)) == pytest.approx(5.0)
+    assert segment_distance((0, 0, 0), (0, 0, 0), (3, 4, 0), (3, 4, 0)) == \
+        pytest.approx(5.0)
+
+
 def test_diamond_ignores_hellenic_only_checks():
     """FR-5: Hellenic-only rules do not apply to a diamond frame: an offset outside the top
     tube, and a hellenic_offset that would put Hellenic stays into the seat tube."""
