@@ -1,0 +1,173 @@
+"""Side-view solver: builder dimensions to a solved frame (PRD 5.3).
+
+Coordinates per PRD 5.1: origin at the BB centre, x forward, z up, mid-plane y = 0.
+Angles in the inputs are degrees from horizontal.
+"""
+
+import math
+
+from .dropouts import plate_mid
+from .layouts import LAYOUTS, along
+from .model import Frame, SolveError, Tube, Vec3
+
+
+# Main tubes: name -> (start node, end node, inputs that set its length).
+_MAIN_TUBES = {
+    "top_tube": ("st_tt", "tt_ht", ("top_tube_length",)),
+    "down_tube": ("bb", "dt_ht", ("down_tube_head_offset", "head_tube_length")),
+    "seat_tube": ("bb", "seat_tube_top", ("seat_tube_length",)),
+    "head_tube": ("head_tube_bottom", "head_tube_top", ("head_tube_length",)),
+}
+
+
+def _xz(x: float, z: float) -> Vec3:
+    return (x, 0.0, z)
+
+
+def solve(values: dict) -> Frame:
+    """Solve the side view (PRD 5.3 steps 1-6) and compute every derived number."""
+    v = values
+    sa = math.radians(v["seat_angle"])
+    ha = math.radians(v["head_angle"])
+    drop = v["bb_drop"]
+
+    # Step 1: rear axle.
+    if drop >= v["chainstay_length"]:
+        raise SolveError(("bb_drop", "chainstay_length"),
+                         "BB drop must be less than the chainstay length "
+                         "(bb_drop, chainstay_length).")
+    rear_axle = (-math.sqrt(v["chainstay_length"] ** 2 - drop ** 2), drop)
+
+    # Step 2: front axle height.
+    front_z = drop + (v["front_wheel_radius"] - v["rear_wheel_radius"])
+
+    # Step 3: front end relative to the front axle at x = 0. a points up and back along
+    # the steering axis; n is perpendicular to it, pointing forward.
+    a = (-math.cos(ha), math.sin(ha))
+    n = (math.sin(ha), math.cos(ha))
+    if v["fork_rake"] >= v["fork_length"]:
+        raise SolveError(("fork_rake", "fork_length"),
+                         "Fork rake must be less than the fork length "
+                         "(fork_rake, fork_length).")
+    along_axis = math.sqrt(v["fork_length"] ** 2 - v["fork_rake"] ** 2)
+
+    def on_axis(start, dist):
+        return (start[0] + dist * a[0], start[1] + dist * a[1])
+
+    crown = on_axis((-v["fork_rake"] * n[0], front_z - v["fork_rake"] * n[1]), along_axis)
+    ht_bottom = on_axis(crown, v["lower_stack"])
+    ht_top = on_axis(ht_bottom, v["head_tube_length"])
+    tt_ht = on_axis(ht_top, -v["top_tube_head_offset"])
+    dt_ht = on_axis(ht_bottom, v["down_tube_head_offset"])
+
+    # Step 4: seat tube/top tube intersection and seat tube top.
+    seat_dir = (-math.cos(sa), math.sin(sa))
+    ctc = v["seat_tube_length"] - v["seat_tube_extension"]
+    if ctc <= 0:
+        raise SolveError(("seat_tube_length", "seat_tube_extension"),
+                         "Seat tube extension must be less than the seat tube length "
+                         "(seat_tube_length, seat_tube_extension).")
+    st_tt = (ctc * seat_dir[0], ctc * seat_dir[1])
+    st_top = (v["seat_tube_length"] * seat_dir[0], v["seat_tube_length"] * seat_dir[1])
+
+    # Step 5: front-end x so that |tt_ht - st_tt| = top_tube_length; root with the head
+    # tube in front of the seat tube (tt_ht.x > st_tt.x).
+    dz = tt_ht[1] - st_tt[1]
+    disc = v["top_tube_length"] ** 2 - dz ** 2
+    if disc < 0:
+        raise SolveError(
+            ("top_tube_length", "head_tube_length", "seat_tube_length"),
+            "No front-end position gives this top tube length "
+            "(top_tube_length, head_tube_length, seat_tube_length).")
+    shift = st_tt[0] + math.sqrt(disc) - tt_ht[0]
+
+    def front(p):
+        return _xz(p[0] + shift, p[1])
+
+    nodes: dict[str, Vec3] = {
+        "bb": _xz(0.0, 0.0),
+        "rear_axle": _xz(*rear_axle),
+        "front_axle": _xz(shift, front_z),
+        "crown_race": front(crown),
+        "head_tube_bottom": front(ht_bottom),
+        "head_tube_top": front(ht_top),
+        "tt_ht": front(tt_ht),
+        "dt_ht": front(dt_ht),
+        "st_tt": _xz(*st_tt),
+        "seat_tube_top": _xz(*st_top),
+    }
+
+    # Step 6: every tube must have positive length.
+    tubes = []
+    numbers: dict[str, float] = {}
+    for name, (start, end, params) in _MAIN_TUBES.items():
+        length = math.dist(nodes[start], nodes[end])
+        if length <= 0:
+            raise SolveError(params, f"The {name.replace('_', ' ')} has zero length "
+                                     f"({', '.join(params)}).")
+        tubes.append(Tube(name, start, end, v[f"{name}_od"], v[f"{name}_wall"]))
+        numbers[f"tube_length:{name}"] = length
+
+    top = nodes["head_tube_top"]
+    fa = nodes["front_axle"]
+    ra = nodes["rear_axle"]
+    numbers.update({
+        "stack": top[2],
+        "reach": top[0],
+        "effective_top_tube": top[0] + top[2] / math.tan(sa),
+        "top_tube_slope": math.degrees(math.atan2(tt_ht[1] - st_tt[1],
+                                                  nodes["tt_ht"][0] - st_tt[0])),
+        "seat_tube_ctc": ctc,
+        "down_tube_length": math.dist(nodes["bb"], nodes["dt_ht"]),
+        "front_center": math.dist(nodes["bb"], fa),
+        "wheelbase": fa[0] - ra[0],
+        "trail": (v["front_wheel_radius"] * math.cos(ha) - v["fork_rake"]) / math.sin(ha),
+        "bb_height": v["rear_wheel_radius"] - drop,
+    })
+    _add_3d(v, nodes, tubes, numbers)
+    return Frame(layout=v["layout"], nodes=nodes, tubes=tuple(tubes), numbers=numbers)
+
+
+def _layout(v: dict):
+    try:
+        return LAYOUTS[v["layout"]]
+    except KeyError:
+        raise SolveError(("layout",), f"Unknown layout {v['layout']!r} "
+                                      f"(layout).") from None
+
+
+def _add_3d(v: dict, nodes: dict, tubes: list, numbers: dict) -> None:
+    """Add the left/right rear triangle, fork blades and steerer (PRD 5.4)."""
+    nodes["ss_top"] = _layout(v).stay_top(nodes, v)
+
+    def pair(base: str, point: Vec3, spacing: float) -> None:
+        x, _, z = point
+        nodes[f"{base}_l"] = (x, spacing / 2, z)
+        nodes[f"{base}_r"] = (x, -spacing / 2, z)
+
+    pair("cs_bb", nodes["bb"], v["cs_spacing_bb"])
+    pair("cs_dropout", nodes["rear_axle"], v["cs_spacing_dropout"])
+    pair("ss_top", nodes["ss_top"], v["ss_spacing_top"])
+    pair("ss_dropout", nodes["rear_axle"], v["ss_spacing_dropout"])
+    pair("fork_crown", nodes["crown_race"], v["fork_blade_spacing_crown"])
+    # Fork blade ends on the front plates' mid-plane (FR-11).
+    pair("fork_dropout", nodes["front_axle"],
+         2 * plate_mid(v["front_old"], v["dropout_thickness"]))
+
+    # Steerer: along the steering axis from the crown race through the head tube top.
+    nodes["steerer_top"] = _extend(nodes["crown_race"], nodes["head_tube_top"],
+                                   v["steerer_length_above"])
+
+    pairs = (("chainstay", "cs_bb", "cs_dropout"), ("seat_stay", "ss_top", "ss_dropout"),
+             ("fork_blade", "fork_crown", "fork_dropout"))
+    members = [(f"{t}_{s}", f"{a}_{s}", f"{b}_{s}", t) for t, a, b in pairs for s in "lr"]
+    members.append(("steerer", "crown_race", "steerer_top", "steerer"))
+    for name, start, end, size in members:
+        tubes.append(Tube(name, start, end, v[f"{size}_od"], v[f"{size}_wall"]))
+        numbers[f"tube_length:{name}"] = math.dist(nodes[start], nodes[end])
+
+
+def _extend(start: Vec3, through: Vec3, beyond: float) -> Vec3:
+    """The point `beyond` mm past `through` on the line start -> through."""
+    return along(start, through, math.dist(start, through) + beyond,
+                 ("head_tube_length", "lower_stack"))

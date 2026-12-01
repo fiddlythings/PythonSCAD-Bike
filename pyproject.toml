@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "scadbike"
+version = "0.1.0"
+description = "Parametric bicycle frame designer for PythonSCAD"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "GPL-2.0-or-later"
+license-files = ["LICENSE"]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest", "pythonscad>=1.2.2", "python-xlib"]
+
+[project.scripts]
+scadbike = "scadbike.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["scadbike*", "scadbike_3d*", "scadbike_app*"]
+
+[tool.pytest.ini_options]
+addopts = "-m 'not app'"
+testpaths = ["tests"]
+markers = [
+    "app: needs the PythonSCAD AppImage and Xvfb",
+    "pythonscad: needs the pythonscad pip module",
+]

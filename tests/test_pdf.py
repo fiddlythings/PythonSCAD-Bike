@@ -1,0 +1,311 @@
+"""PDF writer and page layout tests (FR-17, FR-20, FR-21, FR-22, FR-23).
+
+Sizes, text and rendering are checked with Poppler (tests/pdf_tools.py), not our code.
+"""
+
+import math
+import re
+from pathlib import Path
+
+import pdf_tools
+import pytest
+
+from scadbike.drawing.primitives import Arc, Circle, Line, Polyline, Text, View
+from scadbike.pdf.page import MARGIN, TITLE_HEIGHT, PageTooLarge, TitleBlock, layout_page
+from scadbike.pdf.writer import render_pdf
+
+PT = 72 / 25.4
+OUT = Path(__file__).resolve().parent.parent / "tmp" / "test-output"
+
+
+def _title(name="Test frame"):
+    return TitleBlock(
+        design_name=name,
+        date="2026-12-01",
+        layout="diamond",
+        version="0.1.0",
+        numbers={"stack": 551.24, "reach": 383.05, "wheelbase": 1001.96},
+    )
+
+
+def _box_view(width, height, name="side"):
+    pts = [(0, 0), (width, 0), (width, height), (0, height)]
+    return View(name, [Polyline(pts, "outline", closed=True)])
+
+
+def _write(tmp_path, pages, name="out.pdf"):
+    path = tmp_path / name
+    path.write_bytes(render_pdf(pages))
+    return path
+
+
+def _streams(pdf_bytes):
+    return re.findall(rb"stream\n(.*?)endstream", pdf_bytes, re.S)
+
+
+def _segments(stream):
+    """(x1, y1, x2, y2) of every `m` followed directly by `l` in a content stream."""
+    num = rb"(-?[\d.]+)"
+    pattern = num + rb" " + num + rb" m\s+" + num + rb" " + num + rb" l"
+    return [tuple(float(v) for v in m) for m in re.findall(pattern, stream)]
+
+
+def test_page_size_rule(tmp_path):
+    """FR-21: page = content + 2 x 15 mm margins + 50 mm title block, whole mm."""
+    page = layout_page([_box_view(1000, 600)], _title())
+    assert (page.width_mm, page.height_mm) == (1030, 680)
+    [(w, h)] = pdf_tools.page_sizes_pt(_write(tmp_path, [page]))
+    # 1030 mm = 2919.685 pt, 680 mm = 1927.559 pt; pdfinfo prints 2 decimals
+    # (2919.68, 1927.56), so compare with the exact value at the print precision.
+    assert w == pytest.approx(1030 * PT, abs=0.01)
+    assert h == pytest.approx(680 * PT, abs=0.01)
+
+
+def test_page_size_rounds_up_and_gaps(tmp_path):
+    """FR-21: views left to right with 15 mm gaps; each side rounded up to whole mm."""
+    views = [_box_view(400.2, 300), _box_view(300, 500.01)]
+    page = layout_page(views, _title())
+    assert page.width_mm == math.ceil(400.2 + 15 + 300 + 2 * MARGIN)  # 746
+    assert page.height_mm == math.ceil(500.01 + 2 * MARGIN + TITLE_HEIGHT)  # 581
+
+
+def test_small_view_page_fits_title_block():
+    """FR-20/FR-21: a tiny view still gets a page wide enough for its title block."""
+    page = layout_page([_box_view(10, 10)], _title())
+    assert page.width_mm > 10 + 2 * MARGIN
+    assert page.width_mm == int(page.width_mm)
+    for item in _flatten(page.items):
+        xmin, _, xmax, _ = View("x", [item]).bbox()
+        assert MARGIN - 1e-9 <= xmin and xmax <= page.width_mm - MARGIN + 1e-9
+
+
+def test_content_clear_of_title_frame():
+    """FR-20/FR-21: a view's lowest item does not touch the title block frame."""
+    view = View("v", [Line((0, -10), (600, -10), "dim"), _box_view(600, 400).items[0]])
+    page = layout_page([view], _title())
+    frame = page.items[0]
+    frame_top = max(y for _, y in frame.points)
+    [dim] = [i for i in page.items if isinstance(i, Line) and i.style == "dim"]
+    assert dim.a[1] == pytest.approx(MARGIN + TITLE_HEIGHT)  # bottom of the content
+    assert frame_top <= dim.a[1] - 3
+
+
+def test_title_block_text_inside_frame_without_overlap():
+    """FR-20: with many numbers and a long name, title text stays in the frame and
+    no two texts overlap."""
+    numbers = {f"number_{i:02d}_label": 1000 * i + 0.04 for i in range(14)}
+    title = TitleBlock("A rather long design name Ünïcode-ish", "2026-12-01",
+                       "diamond", "0.1.0", numbers)
+    page = layout_page([_box_view(10, 10)], title)
+    frame = page.items[0]
+    fx0, fy0, fx1, fy1 = View("f", [frame]).bbox()
+    texts = [View("t", [i]).bbox() for i in _flatten(page.items) if isinstance(i, Text)
+             and i.at[1] < MARGIN + TITLE_HEIGHT]
+    assert len(texts) == 4 + 2 + 1 + 2 * 14  # info, ruler labels, note, numbers
+    for x0, y0, x1, y1 in texts:
+        assert fx0 < x0 and x1 < fx1 and fy0 < y0 and y1 < fy1
+    for i, a in enumerate(texts):
+        for b in texts[i + 1 :]:
+            apart = a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1]
+            assert apart, (a, b)
+
+
+def _flatten(items):
+    for item in items:
+        if hasattr(item, "items"):
+            yield from _flatten(item.items)
+        else:
+            yield item
+
+
+def test_ruler_is_100mm(tmp_path):
+    """FR-20, FR-22: the scale ruler's line is 100 mm = 283.46 pt in PDF coordinates."""
+    page = layout_page([_box_view(1000, 600)], _title())
+    data = _write(tmp_path, [page]).read_bytes()
+    [stream] = _streams(data)
+    ruler = stream.split(b"/ScaleRuler BMC", 1)[1].split(b"EMC", 1)[0]
+    x1, y1, x2, y2 = _segments(ruler)[0]
+    assert math.hypot(x2 - x1, y2 - y1) == pytest.approx(283.46, abs=0.03)
+
+
+def test_ruler_zero_label_at_ruler_start(tmp_path):
+    """FR-20: the ruler's "0" label is centred under the ruler's start, as a reader
+    (pdftotext -bbox) places it."""
+    page = layout_page([_box_view(1000, 600)], _title())
+    path = _write(tmp_path, [page])
+    [stream] = _streams(path.read_bytes())
+    ruler = stream.split(b"/ScaleRuler BMC", 1)[1].split(b"EMC", 1)[0]
+    x1, y1, _, _ = _segments(ruler)[0]
+    [zero] = [b for b in pdf_tools.word_boxes(path) if b[0] == "0"]
+    _, xmin, ymin, xmax, _ = zero
+    assert (xmin + xmax) / 2 == pytest.approx(x1, abs=0.2 * PT)  # within 0.2 mm
+    assert ymin > page.height_mm * PT - y1  # below the ruler line (top-down y)
+
+
+def test_stream_length_excludes_eol(tmp_path):
+    """FR-23: each stream is `stream EOL <Length bytes> EOL endstream`; readers open it."""
+    page = layout_page([_box_view(100, 60)], _title())
+    data = render_pdf([page, page])
+    for m in re.finditer(rb"/Length (\d+) >>\nstream\n", data):
+        end = m.end() + int(m[1])
+        assert data[end : end + len(b"\nendstream")] == b"\nendstream"
+    path = tmp_path / "eol.pdf"
+    path.write_bytes(data)
+    assert len(pdf_tools.page_sizes_pt(path)) == 2
+
+
+def test_drawn_lengths_exact(tmp_path):
+    """FR-22: a drawn line keeps its model length within 0.01 mm."""
+    a, b = (12.3456, 7.891), (512.3456, 307.891)
+    length_mm = math.dist(a, b)
+    page = layout_page([View("v", [Line(a, b, "centre")])], _title())
+    [stream] = _streams(_write(tmp_path, [page]).read_bytes())
+    lengths = [math.hypot(x2 - x1, y2 - y1) / PT for x1, y1, x2, y2 in _segments(stream)]
+    assert any(abs(n - length_mm) <= 0.01 for n in lengths)
+
+
+def test_line_weights_and_dash(tmp_path):
+    """FR-21: outline 0.35, centre 0.25 dash-dot, dim 0.18 mm, all in pt."""
+    items = [
+        Line((0, 0), (100, 0), "outline"),
+        Line((0, 10), (100, 10), "centre"),
+        Line((0, 20), (100, 20), "dim"),
+    ]
+    page = layout_page([View("v", items)], _title())
+    [stream] = _streams(_write(tmp_path, [page]).read_bytes())
+    widths = {round(float(w) / PT, 4) for w in re.findall(rb"(-?[\d.]+) w\b", stream)}
+    assert {0.35, 0.25, 0.18} <= widths
+    [dash] = re.findall(rb"\[([\d. ]+)\] 0 d", stream)
+    assert [round(float(v) / PT, 4) for v in dash.split()] == [6, 1.5, 0.5, 1.5]
+
+
+def test_note_and_title_present(tmp_path):
+    """FR-20: note, design name, date, layout, version and numbers are on the page."""
+    page = layout_page([_box_view(1000, 600)], _title())
+    text = pdf_tools.text(_write(tmp_path, [page]))
+    for wanted in [
+        "Print at 100 % / actual size",
+        "Test frame",
+        "2026-12-01",
+        "diamond",
+        "0.1.0",
+        "stack",
+        "551.2",
+        "383.1",
+        "1002.0",
+        "100 mm",
+    ]:
+        assert wanted in text, wanted
+
+
+def test_page_too_large():
+    """FR-21: a side over 5000 mm is an error."""
+    with pytest.raises(PageTooLarge):
+        layout_page([_box_view(5100, 100)], _title())
+    with pytest.raises(PageTooLarge):
+        layout_page([_box_view(100, 5000)], _title())
+
+
+def test_non_latin1_name(tmp_path):
+    """FR-20: characters outside Latin-1 become '?' and the PDF is valid."""
+    page = layout_page([_box_view(1000, 600)], _title("Sample → 2"))
+    path = _write(tmp_path, [page])
+    assert pdf_tools.page_sizes_pt(path)
+    assert "Sample ? 2" in pdf_tools.text(path)
+
+
+def test_latin1_and_escapes(tmp_path):
+    """FR-20: Latin-1 text and PDF string specials ( ) \\ survive to the reader."""
+    page = layout_page([_box_view(1000, 600)], _title("Vélo (Ø) a\\b"))
+    assert "Vélo (Ø) a\\b" in pdf_tools.text(_write(tmp_path, [page]))
+
+
+def test_text_anchor_matches_reader(tmp_path):
+    """FR-20 (legibility, no overlap): our Helvetica widths agree with Poppler's."""
+    word = "".join(chr(c) for c in range(33, 127))
+    items = [
+        Text((500, 100), word, anchor="middle"),
+        Text((500, 50), "Wheelbase", anchor="end"),
+    ]
+    page = layout_page([View("v", items)], _title())
+    boxes = {w: (x0, x1) for w, x0, _, x1, _ in pdf_tools.word_boxes(_write(tmp_path, [page]))}
+    mid = sum(boxes[word]) / 2 / PT
+    end = boxes["Wheelbase"][1] / PT
+    # Both anchors were at the same model x, so the reader's centre and end agree.
+    assert mid == pytest.approx(end, abs=0.05)
+
+
+def test_latin1_anchor_matches_reader(tmp_path):
+    """FR-20, FR-21: centred labels centre correctly with Latin-1
+    glyphs too: our widths for U+00A1..U+00FF (soft hyphen aside) agree with Poppler's,
+    and the degree sign is 400/1000 em as in the Helvetica AFM."""
+    from scadbike.drawing.primitives import text_width
+    assert text_width("°", size=10) == pytest.approx(4.0)
+    word = "".join(chr(c) for c in range(0xA1, 0x100) if c != 0xAD)
+    items = [Text((500, 100), word, anchor="middle"),
+             Text((500, 50), "Wheelbase", anchor="end")]
+    page = layout_page([View("v", items)], _title())
+    boxes = {w: (x0, x1) for w, x0, _, x1, _ in pdf_tools.word_boxes(_write(tmp_path, [page]))}
+    mid = sum(boxes[word]) / 2 / PT
+    end = boxes["Wheelbase"][1] / PT
+    assert mid == pytest.approx(end, abs=0.05)
+
+
+def test_arc_and_circle_segments(tmp_path):
+    """FR-22: arcs/circles are polylines of <= 1 degree segments on the true radius,
+    whose chords stray less than 0.01 mm from the curve."""
+    r = 300.0
+    items = [Circle((0, 0), r, "outline"), Arc((700, 0), r, 0, 90, "dim")]
+    page = layout_page([View("v", items)], _title())
+    [stream] = _streams(_write(tmp_path, [page]).read_bytes())
+    point = rb"(-?[\d.]+) (-?[\d.]+) [ml]\n"
+    paths = [
+        [(float(x) / PT, float(y) / PT) for x, y in re.findall(point, p)]
+        for p in re.findall(rb"((?:-?[\d.]+ -?[\d.]+ [ml]\n)+)[sS]\n", stream)
+    ]
+    curves = [p for p in paths if len(p) > 50]  # the frame and ruler are short paths
+    assert len(curves) == 2
+    # FR-21 layout puts the view's bbox corner (-r, -r) at (MARGIN, MARGIN + TITLE_HEIGHT).
+    origin = (MARGIN + r, MARGIN + TITLE_HEIGHT + r)
+    centres = [origin, (origin[0] + 700, origin[1])]
+    max_chord = 2 * r * math.sin(math.radians(0.5))
+    for pts, centre in zip(curves, centres):
+        assert all(abs(math.dist(p, centre) - r) <= 0.001 for p in pts)
+        steps = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
+        assert max(steps) <= max_chord + 1e-3
+        assert r - math.sqrt(r * r - (max(steps) / 2) ** 2) <= 0.01  # sagitta
+    assert len(curves[1]) - 1 >= 90
+
+
+def test_deterministic():
+    """FR-21: the same input gives byte-identical output."""
+    page = layout_page([_box_view(300, 200), _box_view(100, 100)], _title())
+    assert render_pdf([page]) == render_pdf([page])
+
+
+def test_renders():
+    """FR-17/FR-20: two pages render with pdftoppm; PNGs kept for visual inspection."""
+    OUT.mkdir(parents=True, exist_ok=True)
+    side = View(
+        "side",
+        [
+            Polyline([(0, 0), (600, 0), (600, 400), (0, 400)], "outline", closed=True),
+            Line((0, 200), (600, 200), "centre"),
+            Line((0, -10), (600, -10), "dim"),
+            Circle((150, 150), 40, "outline"),
+            Arc((450, 150), 60, 30, 150, "dim"),
+            Text((300, 410), "Side elevation", anchor="middle"),
+        ],
+    )
+    plan = View("plan", [Circle((0, 0), 20, "outline"), Text((0, -25), "plan", anchor="middle")])
+    pages = [
+        layout_page([side], _title("Sample → 2")),
+        layout_page([plan], _title("Sample → 2")),
+    ]
+    pdf = OUT / "test_renders.pdf"
+    pdf.write_bytes(render_pdf(pages))
+    for old in OUT.glob("test_renders-*.png"):
+        old.unlink()
+    pngs = pdf_tools.render_png(pdf, OUT / "test_renders")
+    assert len(pngs) == 2
+    assert len(pdf_tools.page_sizes_pt(pdf)) == 2

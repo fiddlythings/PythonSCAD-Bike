@@ -1,0 +1,21 @@
+{
+    "fileFormatVersion": "1",
+    "parameterSets": {
+        "New set 1": {
+            "design_name": "test name",
+            "layout": "hellenic",
+            "layout2": "diamond",
+            "seat_angle": "73",
+            "seat_tube": "555",
+            "write_outputs": "true"
+        },
+        "road": {
+            "design_name": "test name",
+            "layout": "hellenic",
+            "layout2": "diamond",
+            "seat_angle": "74.200000000000003",
+            "seat_tube": "600",
+            "write_outputs": "true"
+        }
+    }
+}
