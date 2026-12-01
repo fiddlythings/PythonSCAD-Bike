@@ -14,6 +14,9 @@ Parts (each a separate solid, unioned as they are):
   that end, so the lengthened receiver never removes material elsewhere on the tube. The
   BB shell is a receiver along y through bb; the fork blades are cut by the crown box.
   Bores stay open. Head tube, steerer and stay ends at the dropouts are not cut;
+- seat stay tops are capped (CAPPED): the bore stops one wall thickness short of the top
+  node, so the part of the end not mitred into the receiver is a flat closed cap; the
+  dropout end keeps its open bore;
 - bb_shell: solid cylinder of bb_shell_od, bb_shell_width long along y, centred on bb;
 - crown: a box with its top face at the crown race, CROWN_HEIGHT down the steering axis,
   CROWN_DEPTH across it in the side plane, and across y the blade spacing plus a blade OD;
@@ -52,6 +55,8 @@ MITRES = {
     "seat_stay_r": (("ss_top_r", "stay receiver"),),
 }
 STAY_RECEIVER = {"diamond": "seat_tube", "hellenic": "top_tube"}
+# Tubes whose start (their top node) is capped (PRD 6.3, 3D conventions).
+CAPPED = ("seat_stay_l", "seat_stay_r")
 
 
 def _aim(solid, start: Vec3, end: Vec3):
@@ -68,13 +73,16 @@ def _rod(start: Vec3, end: Vec3, d: float, beyond: float = 0.0):
     return _aim(rod.translate([0, 0, -beyond]), start, end)
 
 
-def tube_solid(start: Vec3, end: Vec3, od: float, wall: float):
-    """Round tube of OD `od` along start -> end, hollow at OD - 2 wall when wall > 0."""
+def tube_solid(start: Vec3, end: Vec3, od: float, wall: float, capped: bool = False):
+    """Round tube of OD `od` along start -> end, hollow at OD - 2 wall when wall > 0. The
+    bore runs BORE_OVERRUN past each end, or, when `capped`, stops one wall thickness short
+    of `start`, closing that end with a flat cap."""
     length = math.dist(start, end)
     body = cylinder(d=od, h=length, fn=FN)
     if wall > 0:
-        bore = cylinder(d=od - 2 * wall, h=length + 2 * BORE_OVERRUN, fn=FN)
-        body = body - bore.translate([0, 0, -BORE_OVERRUN])
+        bottom = wall if capped else -BORE_OVERRUN
+        bore = cylinder(d=od - 2 * wall, h=length + BORE_OVERRUN - bottom, fn=FN)
+        body = body - bore.translate([0, 0, bottom])
     return _aim(body, start, end)
 
 
@@ -121,7 +129,7 @@ def part_solids(frame: Frame, values: dict) -> dict[str, object]:
     crown = _crown(frame, values)
     parts = {}
     for t in frame.tubes:
-        solid = tube_solid(n[t.start], n[t.end], t.od, t.wall)
+        solid = tube_solid(n[t.start], n[t.end], t.od, t.wall, capped=t.name in CAPPED)
         for node, receiver in MITRES.get(t.name, ()):
             far = n[t.end] if node == t.start else n[t.start]
             solid -= _mitre_cut(n[node], far, t.od, receivers[receiver])

@@ -273,15 +273,16 @@ def _joints(layout):
             ("fork_blade_r", "fork_crown_r", "crown")]
 
 
-def _wall_point(frame, tube, near, s, angle):
-    """The point mid-wall, `s` mm from the `near` end along the tube, at `angle` around
-    its axis."""
+def _wall_point(frame, tube, near, s, angle, r=None):
+    """The point mid-wall (or `r` from the axis), `s` mm from the `near` end along the
+    tube, at `angle` around its axis."""
     n = frame.nodes
     far = n[tube.end] if near == tube.start else n[tube.start]
     axis = _unit(_sub(far, n[near]))
     side = _unit(_cross(axis, (0.0, 0.0, 1.0) if abs(axis[2]) < 0.9 else (1.0, 0.0, 0.0)))
     other = _cross(axis, side)
-    r = tube.od / 2 - tube.wall / 2 if tube.wall > 0 else tube.od / 4
+    if r is None:
+        r = tube.od / 2 - tube.wall / 2 if tube.wall > 0 else tube.od / 4
     return tuple(c + s * a + r * (math.cos(angle) * e1 + math.sin(angle) * e2)
                  for c, a, e1, e2 in zip(n[near], axis, side, other))
 
@@ -328,6 +329,42 @@ def test_mitre(layout, joint):
             assert not part.inside(list(points[inside[-1]])), (name, near, k)
         assert part.inside(list(outside)), (name, near, k)
     assert cut > 0, (name, near)
+
+
+@pytest.mark.parametrize("layout", ["diamond", "hellenic"])
+@pytest.mark.parametrize("stay", ["seat_stay_l", "seat_stay_r"])
+def test_seat_stay_top_capped(layout, stay):
+    """PRD 6.3, 3D conventions: seat stay tops are capped: the bore stops one wall
+    thickness short of the top node. Half a wall in from the top end, halfway out from the
+    centre on the side away from the receiver (outside it by MARGIN, so not mitred away),
+    there is material where an open tube has its bore; one wall plus 1 mm in, the bore is
+    there again."""
+    frame, values, parts = _model(layout)
+    tube = next(t for t in frame.tubes if t.name == stay)
+    clearance = _receivers(frame, values)["seat_tube" if layout == "diamond" else "top_tube"]
+    r = (tube.od / 2 - tube.wall) / 2
+    angle = max((2 * math.pi * k / ANGLES for k in range(ANGLES)),
+                key=lambda a: clearance(_wall_point(frame, tube, tube.start, 0, a, r)))
+    cap = _wall_point(frame, tube, tube.start, tube.wall / 2, angle, r)
+    bore = _wall_point(frame, tube, tube.start, tube.wall + 1, angle, r)
+    assert tube.wall > 0 and min(clearance(cap), clearance(bore)) > MARGIN
+    open_tube = _tube_solids(frame)[stay]
+    assert not open_tube.inside(list(cap))
+    assert parts[stay].inside(list(cap))
+    assert not parts[stay].inside(list(bore))
+
+
+@pytest.mark.parametrize("layout", ["diamond", "hellenic"])
+@pytest.mark.parametrize("stay", ["seat_stay_l", "seat_stay_r"])
+def test_seat_stay_dropout_end_open(layout, stay):
+    """PRD 6.3, 3D conventions: the seat stay's dropout end keeps its open bore: 0.5 mm in
+    from that end there is no material on the axis, and the wall is there."""
+    frame, _, parts = _model(layout)
+    tube = next(t for t in frame.tubes if t.name == stay)
+    axis = _wall_point(frame, tube, tube.end, 0.5, 0, r=0)
+    wall = _wall_point(frame, tube, tube.end, 0.5, 0)
+    assert not parts[stay].inside(list(axis))
+    assert parts[stay].inside(list(wall))
 
 
 def test_chainstays_clear_of_bb_shell_ends():
