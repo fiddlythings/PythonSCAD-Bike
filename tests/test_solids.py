@@ -15,9 +15,10 @@ import pytest
 from data.reference_frames import HW1
 from scadbike.dropouts import PLATE_HEIGHT, PLATE_LENGTH
 from scadbike.outputs import OutputError
+from scadbike.params import defaults
 from scadbike.solve import solve
 from scadbike_3d import solids
-from scadbike_3d.solids import export_stl, frame_solid, part_solids
+from scadbike_3d.solids import export_stl, frame_solid, part_solids, tube_solid
 from scadbike_3d.stl import check_stl
 
 pytestmark = pytest.mark.pythonscad
@@ -132,16 +133,27 @@ def test_crown(hw1):
     assert centre == pytest.approx(want, abs=0.01)
 
 
+def _tube_solids(frame):
+    """Every Frame tube before mitring (FR-8: a cylinder on its centre line)."""
+    n = frame.nodes
+    return {t.name: tube_solid(n[t.start], n[t.end], t.od, t.wall) for t in frame.tubes}
+
+
 def test_tubes_on_centre_lines(hw1):
-    """FR-8: every tube lies on its solved centre line: its bounding-box centre is the
-    midpoint of its start and end nodes, and the left chainstay is on the rider's left
-    (y > 0), which a mirrored heading would swap."""
+    """FR-8: every tube lies on its solved centre line: before mitring, its bounding-box
+    centre is the midpoint of its start and end nodes; the uncut parts (head tube,
+    steerer: PRD 6.3, 3D conventions) are those solids; and the left chainstay is on the
+    rider's left (y > 0), which a mirrored heading would swap."""
     frame, parts = hw1
+    tubes = _tube_solids(frame)
     for tube in frame.tubes:
-        low, size = _box(parts[tube.name])
+        low, size = _box(tubes[tube.name])
         centre = [lo + s / 2 for lo, s in zip(low, size)]
         mid = [(a + b) / 2 for a, b in zip(frame.nodes[tube.start], frame.nodes[tube.end])]
         assert centre == pytest.approx(mid, abs=0.01), tube.name
+    for name in ("head_tube", "steerer"):
+        assert sum(_box(parts[name]), ()) == pytest.approx(sum(_box(tubes[name]), ()),
+                                                           abs=1e-6), name
     low, size = _box(parts["chainstay_l"])
     assert low[1] + size[1] / 2 > 0
 
@@ -151,17 +163,24 @@ def test_tubes_on_centre_lines(hw1):
 
 @pytest.mark.parametrize("walls", ["default", "zero"])
 def test_tube_volumes(walls):
-    """FR-8: every tube is round at its OD along its solved centre line: its volume is
-    pi/4 OD^2 L when the wall is 0 and pi/4 (OD^2 - (OD - 2 wall)^2) L otherwise (to the
-    faceting tolerance)."""
+    """FR-8: every tube is round at its OD along its solved centre line: before mitring
+    its volume is pi/4 OD^2 L when the wall is 0 and pi/4 (OD^2 - (OD - 2 wall)^2) L
+    otherwise (to the faceting tolerance). Uncut parts keep that volume; mitred ones lose
+    some (PRD 6.3, 3D conventions)."""
     values = VALUES if walls == "default" else _no_walls(VALUES)
     frame = solve(values)
+    tubes = _tube_solids(frame)
     parts = part_solids(frame, values)
     for tube in frame.tubes:
         length = math.dist(frame.nodes[tube.start], frame.nodes[tube.end])
         inner = tube.od - 2 * tube.wall if tube.wall > 0 else 0.0
         want = math.pi / 4 * (tube.od ** 2 - inner ** 2) * length
-        assert _volume(parts[tube.name]) == pytest.approx(want, rel=ROUND), tube.name
+        uncut = _volume(tubes[tube.name])
+        assert uncut == pytest.approx(want, rel=ROUND), tube.name
+        if tube.name in ("head_tube", "steerer"):
+            assert _volume(parts[tube.name]) == pytest.approx(uncut, rel=1e-9), tube.name
+        else:
+            assert _volume(parts[tube.name]) < uncut - 1, tube.name  # mm^3
 
 
 def test_hollow():
@@ -170,6 +189,197 @@ def test_hollow():
     hollow = _volume(frame_solid(solve(VALUES), VALUES))
     solid = _volume(frame_solid(solve(_no_walls(VALUES)), _no_walls(VALUES)))
     assert hollow < solid
+
+
+# --- PRD 6.3, 3D conventions: mitres --------------------------------------------------------
+#
+# Probes: PythonSCAD's inside(point) on one part. Probe points sit in the middle of the
+# tube wall (so neither the faceted outer surface nor the bore is near) and MARGIN from the
+# receiver's true outer surface, well past the 48-facet sag (under 0.05 mm here).
+
+MARGIN = 0.3  # mm
+STEP = 0.25  # mm between samples along a tube
+ANGLES = 12  # probe angles around a tube
+
+
+def _sub(a, b):
+    return tuple(x - y for x, y in zip(a, b))
+
+
+def _dot(a, b):
+    return sum(x * y for x, y in zip(a, b))
+
+
+def _unit(a):
+    length = math.sqrt(_dot(a, a))
+    return tuple(x / length for x in a)
+
+
+def _cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def _outside_cylinder(a, b, od):
+    """Signed distance of a point outside the endless cylinder of diameter od on line a-b
+    (negative inside): the receiver's outer solid, lengthened to clear the joint."""
+    u = _unit(_sub(b, a))
+
+    def clearance(p):
+        d = _sub(p, a)
+        along = _dot(d, u)
+        return math.sqrt(max(_dot(d, d) - along * along, 0.0)) - od / 2
+    return clearance
+
+
+def _outside_crown(frame, values):
+    """Signed distance (Chebyshev, enough for the sign) outside the crown box (FR-10):
+    top face at the crown race, 20 mm down the steering axis, 30 mm deep in the side plane,
+    fork_blade_spacing_crown + fork_blade_od wide."""
+    n = frame.nodes
+    up = _unit(_sub(n["head_tube_top"], n["head_tube_bottom"]))
+    across = _cross((0.0, 1.0, 0.0), up)
+    centre = tuple(c - 10 * u for c, u in zip(n["crown_race"], up))
+    width = values["fork_blade_spacing_crown"] + values["fork_blade_od"]
+
+    def clearance(p):
+        d = _sub(p, centre)
+        return max(abs(_dot(d, up)) - 10, abs(_dot(d, across)) - 15, abs(d[1]) - width / 2)
+    return clearance
+
+
+def _receivers(frame, values):
+    """Receiver name -> clearance function (PRD 6.3: the BB shell is a cylinder of
+    bb_shell_od along y through bb)."""
+    n = frame.nodes
+    bb = n["bb"]
+    found = {"bb_shell": _outside_cylinder(bb, (bb[0], bb[1] + 1, bb[2]),
+                                           values["bb_shell_od"]),
+             "crown": _outside_crown(frame, values)}
+    for tube in ("seat_tube", "top_tube", "head_tube"):
+        t = next(t for t in frame.tubes if t.name == tube)
+        found[tube] = _outside_cylinder(n[t.start], n[t.end], t.od)
+    return found
+
+
+def _joints(layout):
+    """(tube, node at the joint, receiver) for every mitred joint (PRD 6.3)."""
+    stays = "seat_tube" if layout == "diamond" else "top_tube"
+    return [("seat_tube", "bb", "bb_shell"), ("down_tube", "bb", "bb_shell"),
+            ("chainstay_l", "cs_bb_l", "bb_shell"), ("chainstay_r", "cs_bb_r", "bb_shell"),
+            ("down_tube", "dt_ht", "head_tube"), ("top_tube", "tt_ht", "head_tube"),
+            ("top_tube", "st_tt", "seat_tube"),
+            ("seat_stay_l", "ss_top_l", stays), ("seat_stay_r", "ss_top_r", stays),
+            ("fork_blade_l", "fork_crown_l", "crown"),
+            ("fork_blade_r", "fork_crown_r", "crown")]
+
+
+def _wall_point(frame, tube, near, s, angle):
+    """The point mid-wall, `s` mm from the `near` end along the tube, at `angle` around
+    its axis."""
+    n = frame.nodes
+    far = n[tube.end] if near == tube.start else n[tube.start]
+    axis = _unit(_sub(far, n[near]))
+    side = _unit(_cross(axis, (0.0, 0.0, 1.0) if abs(axis[2]) < 0.9 else (1.0, 0.0, 0.0)))
+    other = _cross(axis, side)
+    r = tube.od / 2 - tube.wall / 2 if tube.wall > 0 else tube.od / 4
+    return tuple(c + s * a + r * (math.cos(angle) * e1 + math.sin(angle) * e2)
+                 for c, a, e1, e2 in zip(n[near], axis, side, other))
+
+
+_MODELS = {}
+
+
+def _model(layout, **changes):
+    """(frame, values, parts) for the PRD 5.2 defaults with `layout` (cached)."""
+    key = (layout, tuple(sorted(changes.items())))
+    if key not in _MODELS:
+
+        values = dict(defaults(), layout=layout, **changes)
+        frame = solve(values)
+        _MODELS[key] = frame, values, part_solids(frame, values)
+    return _MODELS[key]
+
+
+@pytest.mark.parametrize("layout", ["diamond", "hellenic"])
+@pytest.mark.parametrize("joint", range(11), ids=lambda i: _joints("diamond")[i][0] + "@"
+                         + _joints("diamond")[i][1])
+def test_mitre(layout, joint):
+    """PRD 6.3, 3D conventions: each listed tube end is cut by its receiver's outer solid
+    (the BB shell, head tube, seat tube, the top tube for Hellenic seat stays, the crown box
+    for the fork blades). Around the tube, the last mid-wall point inside the receiver
+    (by MARGIN) has no material, and the first one past it outside the receiver keeps its
+    material. At least one angle reaches into the receiver, so the check is not empty."""
+    frame, values, parts = _model(layout)
+    name, near, receiver = _joints(layout)[joint]
+    tube = next(t for t in frame.tubes if t.name == name)
+    clearance = _receivers(frame, values)[receiver]
+    part = parts[name]
+    half = math.dist(frame.nodes[tube.start], frame.nodes[tube.end]) / 2
+    cut = 0
+    for k in range(ANGLES):
+        angle = 2 * math.pi * k / ANGLES
+        points = [_wall_point(frame, tube, near, STEP * (i + 1), angle)
+                  for i in range(int(half / STEP))]
+        inside = [i for i, p in enumerate(points) if clearance(p) < -MARGIN]
+        start = inside[-1] + 1 if inside else 0
+        outside = next(p for p in points[start:] if clearance(p) > MARGIN)
+        if inside:
+            cut += 1
+            assert not part.inside(list(points[inside[-1]])), (name, near, k)
+        assert part.inside(list(outside)), (name, near, k)
+    assert cut > 0, (name, near)
+
+
+def test_chainstays_clear_of_bb_shell_ends():
+    """PRD 6.3, 3D conventions: no chainstay material lies within the BB shell radius
+    beyond the shell's end faces (the visible defect of unmitred chainstays). The probe
+    grid does hit the uncut chainstay, so the check is not empty."""
+    frame, values, parts = _model("diamond")
+    radius = values["bb_shell_od"] / 2 - MARGIN
+    end = values["bb_shell_width"] / 2
+    uncut = _tube_solids(frame)
+    hits = 0
+    for name, sign in (("chainstay_l", 1), ("chainstay_r", -1)):
+        for i in range(24):
+            y = sign * (end + 0.25 + 0.5 * i)
+            for k in range(16):
+                angle = 2 * math.pi * k / 16
+                for r in (radius / 3, 2 * radius / 3, radius):
+                    p = [r * math.cos(angle), y, r * math.sin(angle)]
+                    hits += uncut[name].inside(p)
+                    assert not parts[name].inside(p), (name, p)
+    assert hits > 0
+
+
+@pytest.mark.parametrize("layout, changes", [
+    ("diamond", {}), ("hellenic", {}), ("diamond", {"seat_tube_extension": 200.0})])
+def test_mitre_only_at_joint(layout, changes):
+    """PRD 6.3, 3D conventions: a mitre removes only what lies inside its receiver: every
+    mid-wall point of a mitred tube outside all its receivers (by MARGIN) keeps its
+    material along the whole tube, e.g. the top tube past the seat tube and its extension
+    (also with a 200 mm extension, so the seat tube runs far above the joint)."""
+    frame, values, parts = _model(layout, **changes)
+    receivers = _receivers(frame, values)
+    joints = _joints(layout)
+    for name in {j[0] for j in joints}:
+        tube = next(t for t in frame.tubes if t.name == name)
+        cuts = [receivers[r] for t, _, r in joints if t == name]
+        length = math.dist(frame.nodes[tube.start], frame.nodes[tube.end])
+        for i in range(1, int(length / 10)):
+            for k in range(6):
+                p = _wall_point(frame, tube, tube.start, 10 * i, 2 * math.pi * k / 6)
+                if all(c(p) > MARGIN for c in cuts):
+                    assert parts[name].inside(list(p)), (name, 10 * i, k)
+
+
+@pytest.mark.parametrize("layout", ["diamond", "hellenic"])
+def test_export_defaults(layout, tmp_path):
+    """FR-12, PRD 6.3: the mitred default frame of each layout writes an STL that passes
+    the STL check."""
+    _, values, _ = _model(layout)
+    path = tmp_path / f"{layout}.stl"
+    export_stl(solve(values), values, path)
+    check_stl(path)
 
 
 # --- FR-12, FR-16: STL export -------------------------------------------------------------
