@@ -196,7 +196,7 @@ Every number input in this section, lengths and angles alike, has step 0.01 (FR-
 | `rear_old`, `front_old` | 135, 100 | 90-200 |
 | `cs_spacing_bb` | 48 | 10-120 |
 | `cs_spacing_dropout`, `ss_spacing_dropout` | 141, 141 (= rear O.L.D. + plate thickness: stay ends on the plate mid-plane, FR-11) | 60-200 |
-| `ss_spacing_top` | 40 (stays overlap a 28.6 receiving tube by 2.3 mm; FR-5) | 10-150 |
+| `ss_spacing_top` | 28.6 (= seat tube OD: each stay's centre line lands on the receiving tube's surface; FR-5) | 10-150 |
 | `fork_blade_spacing_crown` | 70 | 30-150 |
 | `steerer_length_above` | 30 | 0-300 |
 | `dropout_thickness` | 6 | 2-20 |
@@ -307,7 +307,9 @@ IDs are stable; every test names the requirement it covers.
   by the seat tube (diamond) or the top tube (Hellenic). The cut changes no centre line or
   derived number. Head tube, steerer and stay ends at the dropouts are not cut (stay ends
   lie on the plate, FR-5). Bores stay open, so a cut tube shows its bore at the joint and
-  the receiving tube's wall is not breached. The
+  the receiving tube's wall is not breached. **[U]** Seat stay tops are capped: the stay's
+  bore stops one wall thickness short of its top node, so the end that is not mitred into
+  the receiving tube is closed by a flat cap (a solid stay has no bore to stop). The
   BB shell is solid (no wall input); the crown is a box 20 mm along the steering axis, 30 mm
   deep, as wide as `fork_blade_spacing_crown` + `fork_blade_od`, top face at the crown race.
 - FR-12. STL written on full render (F6) in the app and by the command line, then checked:
