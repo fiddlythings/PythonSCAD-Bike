@@ -14,6 +14,37 @@ For tube mitre templates, use the Sketchabike miter template generator:
 ([source](https://github.com/sketchabike/miter-template)). Tiling or plotting
 the full-size PDF is up to you.
 
+## What it looks like
+
+The default frame in PythonSCAD: the editor with `frame.py`, the 3D model, the
+parameter panel (Customizer) and the "Frame numbers" panel.
+
+![Diamond frame in PythonSCAD](docs/img/app-diamond-3d.png)
+
+The same frame with the Hellenic layout chosen in the panel:
+
+![Hellenic frame in PythonSCAD](docs/img/app-hellenic-3d.png)
+
+### Example layout sheet
+
+The PDF the default diamond frame produces (shown reduced; the real file prints
+at 1:1). Page 1 is the side elevation with the main dimensions and a title block
+of derived numbers:
+
+![Example sheet, page 1: side elevation](docs/example/example-diamond-page-1.png)
+
+Page 2 is the rear triangle in plan, with the chainstay and seat stay at their
+true lengths:
+
+![Example sheet, page 2: rear triangle](docs/example/example-diamond-page-2.png)
+
+The full-size PDFs and the design files they came from:
+
+- Diamond: [example-diamond.pdf](docs/example/example-diamond.pdf),
+  [example-diamond.scadbike.json](docs/example/example-diamond.scadbike.json)
+- Hellenic: [example-hellenic.pdf](docs/example/example-hellenic.pdf),
+  [example-hellenic.scadbike.json](docs/example/example-hellenic.scadbike.json)
+
 ## Requirements
 
 - PythonSCAD 1.2.2 (tested with the 1.2.2 Linux AppImage; later versions are untested).

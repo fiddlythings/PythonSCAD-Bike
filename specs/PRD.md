@@ -436,6 +436,30 @@ IDs are stable; every test names the requirement it covers.
   length within 0.01 mm (1 mm = 72/25.4 pt). **[P]**
 - FR-23. Written by our own dependency-free PDF writer; PythonSCAD's PDF export is not used. **[U]**
 
+### 6.6 Documentation **[U]**
+
+- FR-24. The README is a user guide that stands alone. It covers:
+  - what the tool does and does not do (for mitre templates it links the generator named in
+    section 2);
+  - requirements;
+  - installation;
+  - basic use in the app and from the command line;
+  - printing at 1:1;
+  - a pointer to the parameters (5.2);
+  - running the tests;
+  - limits and plans;
+  - the licence.
+
+  Every command it documents has been run.
+- FR-25. The README shows what the tool produces:
+  - app screenshots (`docs/img/`) of the default frame in both layouts, taken in the real app;
+  - the example layout sheet: page images of the default diamond.
+
+  Under `docs/example/` it links the example PDFs and the design files they were made
+  from: the defaults, design names "Example diamond" and "Example Hellenic". They are
+  regenerated whenever the drawing or the defaults change, and a test checks that each
+  example design file loads and passes validation.
+
 ## 7. Testing **[U]** (method agreed) / **[P]** (detail)
 
 - **Reference frames** **[U]**: published manufacturer geometry charts that give both
