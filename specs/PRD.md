@@ -196,7 +196,7 @@ Every number input in this section, lengths and angles alike, has step 0.01 (FR-
 | `rear_old`, `front_old` | 135, 100 | 90-200 |
 | `cs_spacing_bb` | 48 | 10-120 |
 | `cs_spacing_dropout`, `ss_spacing_dropout` | 141, 141 (= rear O.L.D. + plate thickness: stay ends on the plate mid-plane, FR-11) | 60-200 |
-| `ss_spacing_top` | 50 | 10-150 |
+| `ss_spacing_top` | 40 (stays overlap a 28.6 receiving tube by 2.3 mm; FR-5) | 10-150 |
 | `fork_blade_spacing_crown` | 70 | 30-150 |
 | `steerer_length_above` | 30 | 0-300 |
 | `dropout_thickness` | 6 | 2-20 |
@@ -270,6 +270,11 @@ IDs are stable; every test names the requirement it covers.
   reported against all three. And **[U]**: a rear stay dropout end (centre spacing/2)
   outside its plate, i.e. not within [rear_old/2, rear_old/2 + dropout_thickness];
   reported against the stay spacing, `rear_old` and `dropout_thickness`.
+  And **[U]**: seat stay tops that do not reach the tube they join (the seat tube on a
+  diamond, the top tube on a Hellenic): invalid when `ss_spacing_top`/2 > (that tube's OD +
+  `seat_stay_od`)/2 − 1 mm, so every stay overlaps its tube by at least 1 mm and the mitre
+  (3D conventions) has something to cut; reported against `ss_spacing_top`, `seat_stay_od`
+  and that tube's OD.
 
 ### 6.2 Numbers panel
 
@@ -291,8 +296,15 @@ IDs are stable; every test names the requirement it covers.
   inputs and must land within the plate (FR-5); the fork blade dropout ends are at
   y = ±(front_old/2 + dropout_thickness/2). Page 2 dimensions O.L.D. between the inner
   faces. Page 2 and the 3D model use the same plate constants from one module.
-- 3D conventions **[P]**: tubes are plain cylinders on
-  their centre lines, not mitred (where tubes overlap, one wall fills the other's bore); the
+- 3D conventions **[P]**: tubes are cylinders on their centre lines. **[U]** Every tube end
+  that joins another part is mitred to it: the tube is cut by that part's outer solid (a
+  cylinder of the part's OD on its axis, long enough to clear the joint; the crown box for
+  the fork blades). Seat tube, down tube and chainstays are cut by the BB shell; top tube
+  and down tube by the head tube; the top tube's rear end by the seat tube; seat stay tops
+  by the seat tube (diamond) or the top tube (Hellenic). The cut changes no centre line or
+  derived number. Head tube, steerer and stay ends at the dropouts are not cut (stay ends
+  lie on the plate, FR-5). Bores stay open, so a cut tube shows its bore at the joint and
+  the receiving tube's wall is not breached. The
   BB shell is solid (no wall input); the crown is a box 20 mm along the steering axis, 30 mm
   deep, as wide as `fork_blade_spacing_crown` + `fork_blade_od`, top face at the crown race.
 - FR-12. STL written on full render (F6) in the app and by the command line, then checked:
