@@ -259,8 +259,11 @@ IDs are stable; every test names the requirement it covers.
   names involved, and no PDF or STL is written. Invalid includes at least: non-positive
   lengths or diameters; wall ≥ OD/2; angles outside 45°–89°; no solution in 5.3 step 5;
   `bb_drop` ≥ `chainstay_length`; offsets that place an intersection outside its tube;
-  Hellenic seat stays that cannot clear the seat tube (spacing at the junction < seat tube
-  OD + seat stay OD); chainstay spacing at the BB that exceeds BB shell width. **[P]**
+  Hellenic seat stays that cannot clear the seat tube: invalid **[U]** when the shortest 3D
+  distance between a seat stay's centre line and the seat tube's centre line (segments,
+  node to node) is less than (`seat_tube_od` + `seat_stay_od`)/2, i.e. the tubes touch or
+  cross where the stays pass the seat tube; reported against `ss_spacing_top`,
+  `ss_spacing_dropout`, `hellenic_offset`, `seat_tube_od` and `seat_stay_od`; chainstay spacing at the BB that exceeds BB shell width. **[P]**
   Also invalid **[U]**: the front axle's horizontal distance ahead of
   the BB centre is not greater than `front_wheel_radius` (the front wheel would hit the BB
   and down tube); reported against `top_tube_length` and the front-end inputs. This catches
