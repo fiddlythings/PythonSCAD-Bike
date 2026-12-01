@@ -4,7 +4,7 @@ import pytest
 
 from scadbike.model import Frame
 from scadbike.params import PARAMS, defaults
-from scadbike.validate import Problem, check, safe_name, validate
+from scadbike.validate import Problem, check, safe_name, segment_distance, validate
 
 
 def _problems(**overrides):
@@ -80,20 +80,90 @@ def test_hellenic_offset_outside_top_tube():
                   "top_tube_length")
 
 
-def test_hellenic_cannot_clear_seat_tube():
-    """FR-5: Hellenic spacing at the junction < seat tube OD + seat stay OD."""
-    _assert_names(_problems(layout="hellenic", ss_spacing_top=40), "ss_spacing_top",
-                  "seat_tube_od", "seat_stay_od")
+CLEARANCE = ("ss_spacing_top", "ss_spacing_dropout", "hellenic_offset", "seat_tube_od",
+             "seat_stay_od")
+
+
+@pytest.mark.parametrize("overrides", [
+    {"hellenic_offset": 10}, {"hellenic_offset": 0}, {"seat_stay_od": 35.1}])
+def test_hellenic_stays_hit_seat_tube(overrides):
+    """FR-5: a Hellenic is invalid when the shortest 3D distance between a seat stay's
+    centre line and the seat tube's (segments, node to node) is less than (seat_tube_od +
+    seat_stay_od) / 2, reported against the five clearance inputs. Hand values at the PRD
+    defaults (ss_spacing_top 40, ss_spacing_dropout 141): hellenic_offset 10 gives 21.094
+    mm, 0 gives 20.000 (the stay tops sit on the seat tube axis), both < 22.3; offset 120
+    gives 31.804 < (28.6 + 35.1) / 2 = 31.85."""
+    _only(_problems(layout="hellenic", **overrides), *CLEARANCE)
+
+
+@pytest.mark.parametrize("overrides", [
+    {}, {"hellenic_offset": 20}, {"hellenic_offset": 30}, {"seat_stay_od": 35.0}])
+def test_hellenic_stays_clear_seat_tube(overrides):
+    """FR-5: Hellenic stays that clear the seat tube are valid. Hand values: offset 20
+    gives 22.305 mm and 30 gives 23.458, both >= 22.3; offset 120 gives 31.804 >=
+    (28.6 + 35) / 2 = 31.8. The defaults pass."""
+    frame, problems = check(dict(defaults(), layout="hellenic", **overrides))
+    assert problems == [] and frame is not None
+
+
+def test_segment_distance():
+    """FR-5: the clearance rule's distance is between segments, not infinite lines: hand
+    cases for crossing skew segments, parallel segments, and segments whose lines cross
+    beyond an end (closest points at the ends)."""
+    assert segment_distance((0, 0, 0), (10, 0, 0), (5, -5, 3), (5, 5, 3)) == \
+        pytest.approx(3.0)
+    assert segment_distance((0, 0, 0), (10, 0, 0), (2, 4, 0), (8, 4, 0)) == \
+        pytest.approx(4.0)
+    assert segment_distance((0, 0, 0), (10, 0, 0), (13, 4, 0), (13, 10, 0)) == \
+        pytest.approx(5.0)
+    assert segment_distance((0, 0, 0), (0, 0, 1), (0, 0, 1), (5, 0, 1)) == \
+        pytest.approx(0.0)
 
 
 def test_diamond_ignores_hellenic_only_checks():
-    """FR-5: Hellenic-only rules do not apply to a diamond frame."""
-    values = dict(defaults(), ss_spacing_top=40, top_tube_length=250, hellenic_offset=280)
+    """FR-5: Hellenic-only rules do not apply to a diamond frame: an offset outside the top
+    tube, and a hellenic_offset that would put Hellenic stays into the seat tube."""
+    values = dict(defaults(), top_tube_length=250, hellenic_offset=280)
     _, problems = check(values)
-    assert not any("hellenic_offset" in p.params or "ss_spacing_top" in p.params
-                   for p in problems)
-    frame, problems = check(dict(defaults(), ss_spacing_top=40, hellenic_offset=280))
+    assert not any("hellenic_offset" in p.params for p in problems)
+    for offset in (280, 10):
+        frame, problems = check(dict(defaults(), hellenic_offset=offset))
+        assert problems == [] and frame is not None
+
+
+@pytest.mark.parametrize("layout, tube", [("diamond", "seat_tube_od"),
+                                          ("hellenic", "top_tube_od")])
+def test_stay_tops_overlap_their_tube(layout, tube):
+    """FR-5: seat stay tops must overlap the tube they join (the seat tube on a diamond,
+    the top tube on a Hellenic) by at least 1 mm: invalid when ss_spacing_top / 2 >
+    (that tube's OD + seat_stay_od) / 2 - 1. With that tube at 31.8 and the stays at 16
+    the limit is 31.8 + 16 - 2 = 45.8: 45.8 is valid, 45.81 is reported against
+    ss_spacing_top, seat_stay_od and that tube's OD."""
+    values = dict(defaults(), layout=layout, **{tube: 31.8})
+    frame, problems = check(dict(values, ss_spacing_top=45.8))
     assert problems == [] and frame is not None
+    problems = validate(dict(values, ss_spacing_top=45.81))
+    _only(problems, "ss_spacing_top", "seat_stay_od", tube)
+    assert "45.8 mm" in problems[0].message
+
+
+@pytest.mark.parametrize("layout, other", [("diamond", "top_tube_od"),
+                                           ("hellenic", "seat_tube_od")])
+def test_stay_top_rule_uses_the_joined_tube(layout, other):
+    """FR-5: only the tube the stays join sets the limit: the other main tube's OD at its
+    minimum (10) does not make the default spacing 40 invalid (limit 28.6 + 16 - 2 =
+    42.6)."""
+    frame, problems = check(dict(defaults(), layout=layout, **{other: 10.0}))
+    assert problems == [] and frame is not None
+
+
+def test_stay_top_defaults_overlap():
+    """FR-5, PRD 5.2: the default spacing 40 is within the default limit 42.6 on both
+    layouts, and 42.6 is the boundary: 42.61 is invalid."""
+    for layout in ("diamond", "hellenic"):
+        assert validate(dict(defaults(), layout=layout, ss_spacing_top=42.6)) == []
+        problems = validate(dict(defaults(), layout=layout, ss_spacing_top=42.61))
+        assert len(problems) == 1 and "ss_spacing_top" in problems[0].params
 
 
 def test_chainstay_spacing_exceeds_bb_shell():

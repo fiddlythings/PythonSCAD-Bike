@@ -145,7 +145,7 @@ EXPECTED = {
     # FR-11: rear O.L.D. + plate thickness, the stay ends on the plate mid-plane
     "cs_spacing_dropout": (141, 60, 200, "Rear triangle"),
     "ss_spacing_dropout": (141, 60, 200, "Rear triangle"),
-    "ss_spacing_top": (50, 10, 150, "Rear triangle"),
+    "ss_spacing_top": (40, 10, 150, "Rear triangle"),
     "fork_blade_spacing_crown": (70, 30, 150, "Front end"),
     "steerer_length_above": (30, 0, 300, "Front end"),
     "dropout_thickness": (6, 2, 20, "Rear triangle"),

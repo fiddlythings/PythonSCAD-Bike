@@ -83,7 +83,7 @@ PARAMS: tuple[Param, ...] = (
         "Rear triangle"),
     _mm("ss_spacing_dropout", "Seat stay spacing at dropout", 141, 60, 200,
         "Rear triangle"),
-    _mm("ss_spacing_top", "Seat stay spacing at top", 50, 10, 150, "Rear triangle"),
+    _mm("ss_spacing_top", "Seat stay spacing at top", 40, 10, 150, "Rear triangle"),
     _mm("dropout_thickness", "Dropout thickness", 6, 2, 20, "Rear triangle"),
     *_TUBES,
     _mm("bb_shell_od", "BB shell outside diameter", 38, 20, 60, "Tubes"),

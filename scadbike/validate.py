@@ -5,11 +5,12 @@ import re
 from dataclasses import dataclass
 
 from scadbike.dropouts import plate_faces
-from scadbike.model import Frame, SolveError
+from scadbike.model import Frame, SolveError, Vec3
 from scadbike.params import PARAMS, by_name
 from scadbike.solve import solve
 
-_EPS = 1e-9  # mm: float slack on the plate faces (inputs carry two decimals)
+_EPS = 1e-9  # mm: float slack on limits (inputs carry two decimals)
+STAY_OVERLAP = 1.0  # mm each seat stay top must overlap the tube it joins (FR-5)
 _TUBES = tuple(p.name[:-5] for p in PARAMS if p.name.endswith("_wall"))
 
 
@@ -84,7 +85,26 @@ def validate(values: dict) -> list[Problem]:
             "(cs_spacing_bb, bb_shell_width)."))
     problems += _head_tube_joints(values, bad)
     problems += _stay_ends(values, bad)
+    problems += _stay_tops(values, bad)
     return problems
+
+
+def _stay_tops(values: dict, bad: set) -> list[Problem]:
+    """Each seat stay top overlaps the tube it joins by at least 1 mm (FR-5): the seat
+    tube on a diamond, the top tube on a Hellenic."""
+    if "layout" in bad:
+        return []
+    tube = "seat_tube" if values["layout"] == "diamond" else "top_tube"
+    names = ("ss_spacing_top", "seat_stay_od", f"{tube}_od")
+    if bad.intersection(names):
+        return []
+    limit = values[f"{tube}_od"] + values["seat_stay_od"] - 2 * STAY_OVERLAP
+    if values["ss_spacing_top"] <= limit + _EPS:
+        return []
+    return [Problem(names, f"Seat stay spacing at the top must be at most {_fmt(limit)} "
+                           f"mm, so each seat stay overlaps the {tube.replace('_', ' ')} "
+                           f"it joins by at least {_fmt(STAY_OVERLAP)} mm "
+                           f"({', '.join(names)}).")]
 
 
 def _head_tube_joints(values: dict, bad: set) -> list[Problem]:
@@ -155,14 +175,50 @@ def _post_solve(values: dict, frame: Frame) -> list[Problem]:
                 ("hellenic_offset", "top_tube_length"),
                 "Hellenic seat stay offset must not exceed the top tube length "
                 "(hellenic_offset, top_tube_length)."))
-        need = values["seat_tube_od"] + values["seat_stay_od"]
-        if values["ss_spacing_top"] < need:
-            problems.append(Problem(
-                ("ss_spacing_top", "seat_tube_od", "seat_stay_od"),
-                f"Seat stay spacing at the top must be at least the seat tube plus seat "
-                f"stay outside diameters, {_fmt(need)} mm, so the stays clear the seat "
-                "tube (ss_spacing_top, seat_tube_od, seat_stay_od)."))
+        problems += _stays_clear_seat_tube(values, frame)
     return problems
+
+
+def _stays_clear_seat_tube(values: dict, frame: Frame) -> list[Problem]:
+    """Hellenic seat stays pass the seat tube without touching it (FR-5): the shortest
+    3D distance between each stay's centre line and the seat tube's centre line (segments,
+    node to node) is at least (seat_tube_od + seat_stay_od) / 2."""
+    n = frame.nodes
+    need = (values["seat_tube_od"] + values["seat_stay_od"]) / 2
+    gap = min(segment_distance(n[f"ss_top_{s}"], n[f"ss_dropout_{s}"],
+                               n["bb"], n["seat_tube_top"]) for s in "lr")
+    if gap >= need - _EPS:
+        return []
+    names = ("ss_spacing_top", "ss_spacing_dropout", "hellenic_offset", "seat_tube_od",
+             "seat_stay_od")
+    return [Problem(names, f"The seat stays pass {gap:.1f} mm from the seat tube's centre "
+                           f"line; they need at least {_fmt(need)} mm (half the seat tube "
+                           f"plus seat stay outside diameters) to clear it "
+                           f"({', '.join(names)}).")]
+
+
+def segment_distance(p0: Vec3, p1: Vec3, q0: Vec3, q1: Vec3) -> float:
+    """Shortest distance between the segments p0-p1 and q0-q1 (closest points by
+    clamping; Ericson, Real-Time Collision Detection, 5.1.9)."""
+    def dot(a, b):
+        return sum(x * y for x, y in zip(a, b))
+
+    def sub(a, b):
+        return tuple(x - y for x, y in zip(a, b))
+
+    def clamp(x):
+        return min(1.0, max(0.0, x))
+
+    d1, d2, r = sub(p1, p0), sub(q1, q0), sub(p0, q0)
+    a, e, f = dot(d1, d1), dot(d2, d2), dot(d2, r)
+    c, b = dot(d1, r), dot(d1, d2)
+    denom = a * e - b * b
+    s = clamp((b * f - c * e) / denom) if denom > 0 else 0.0  # parallel: any s
+    t = (b * s + f) / e
+    if t < 0 or t > 1:  # clamp t and recompute s for that end of q
+        t = clamp(t)
+        s = clamp((b * t - c) / a)
+    return math.dist([x + s * y for x, y in zip(p0, d1)], [x + t * y for x, y in zip(q0, d2)])
 
 
 def check(values: dict) -> tuple[Frame | None, list[Problem]]:
