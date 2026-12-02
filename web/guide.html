@@ -1,0 +1,64 @@
+<!doctype html>
+<!-- Copyright (C) 2026 Reagen Ward -->
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>SCAD-Bike guide</title>
+</head>
+<body>
+<!-- The guide (PRD FR-33): the page shows the <article> below in its "?" panel. Each step's
+     "Show me" names what it shows in data-target, a CSS selector: a group of the form
+     (#group-<name>, as app.js builds it from params.json) or a part of the page. -->
+<article id="guide-text">
+  <p class="guide-intro">Six steps from the first input to a printed drawing. Lengths are in
+    mm and angles in degrees.</p>
+  <ol class="steps">
+    <li class="step">
+      <h3>Layout and name</h3>
+      <p>Choose the layout: <b>Diamond</b>, with the seat stays ending on the seat tube, or
+        <b>Hellenic</b>, with the seat stays passing either side of the seat tube to end on
+        the top tube. Give the design a name: it goes in the drawing's title block and names
+        the files you download.</p>
+      <button type="button" class="show-me" data-target="#group-layout">Show me</button>
+    </li>
+    <li class="step">
+      <h3>Geometry</h3>
+      <p>Enter the main triangle: the seat tube and top tube lengths, the seat tube angle and
+        the bottom bracket drop, and the wheel radii. The numbers and the drawing follow as
+        you type.</p>
+      <button type="button" class="show-me" data-target="#group-geometry">Show me</button>
+    </li>
+    <li class="step">
+      <h3>Front end</h3>
+      <p>Enter the head tube angle and length, where the top and down tubes meet the head
+        tube, and the fork: its length and rake, the blade spacing, the front O.L.D. and the
+        steerer.</p>
+      <button type="button" class="show-me" data-target="#group-front-end">Show me</button>
+    </li>
+    <li class="step">
+      <h3>Rear triangle and Tubes</h3>
+      <p>Enter the chainstay length, the seat stay offset for your layout, the rear O.L.D.,
+        the stay spacings and the dropout thickness. Then give each tube its outside diameter
+        and wall.</p>
+      <button type="button" class="show-me"
+              data-target="#group-rear-triangle, #group-tubes">Show me</button>
+    </li>
+    <li class="step">
+      <h3>Check the numbers and drawing</h3>
+      <p>Read the derived numbers under the drawing (stack, reach, trail, wheelbase and the
+        rest), and look at the frame in the Side, Rear and 3D tabs. A value that does not
+        work shows in red with the reason, and the downloads wait until it is fixed.</p>
+      <button type="button" class="show-me" data-target="#views, #numbers">Show me</button>
+    </li>
+    <li class="step">
+      <h3>Download and print the PDF</h3>
+      <p>Download the PDF. Page 1 is an overview (not to scale); print pages 2 and 3 at
+        100&nbsp;% and check the 100&nbsp;mm ruler. They are full size, so they may need
+        tiling or a large-format printer.</p>
+      <button type="button" class="show-me" data-target="#download-pdf">Show me</button>
+    </li>
+  </ol>
+</article>
+</body>
+</html>

@@ -1,0 +1,119 @@
+<!doctype html>
+<!-- Copyright (C) 2026 Reagen Ward -->
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SCAD-Bike</title>
+  <link rel="stylesheet" href="style.css">
+  <style id="line-weights">/* filled by app.js: one rule per line width */</style>
+  <style id="label-sizes">/* filled by app.js: one rule per label size */</style>
+  <!-- three.js for the 3D view, vendored at a pinned version (vendor/three/VERSION); its
+       add-ons import "three". It must come before any module script. -->
+  <script type="importmap">{"imports": {"three": "./vendor/three/three.module.min.js"}}</script>
+  <script type="module" src="app.js"></script>
+</head>
+<body data-engine="loading">
+  <header class="topbar">
+    <h1>SCAD-Bike</h1>
+    <nav class="actions" aria-label="Files and help">
+      <button type="button" id="load-json" disabled>Load JSON</button>
+      <input type="file" id="load-file" accept=".json" hidden>
+      <button type="button" id="save-json" disabled>Save JSON</button>
+      <button type="button" id="download-pdf" disabled>PDF</button>
+      <button type="button" id="download-stl" disabled>STL</button>
+      <button type="button" id="open-guide" aria-controls="guide"
+              aria-expanded="false">? Guide</button>
+      <details id="menu" class="menu">
+        <summary>Menu</summary>
+        <div class="menu-items">
+          <button type="button" id="reset-defaults">Reset to defaults</button>
+        </div>
+      </details>
+    </nav>
+  </header>
+  <div class="notes" role="status">
+    <p id="note-autosave-off" class="note" hidden>Autosave is off in this browser</p>
+    <p id="note-unreadable" class="note" hidden>Saved values were unreadable; defaults restored</p>
+  </div>
+  <main class="workbench">
+    <!-- The form: built by app.js from params.json, one <details> per group. -->
+    <section id="inputs" class="inputs" aria-label="Inputs"></section>
+    <section id="drawing" class="drawing" aria-label="Drawing" aria-busy="false">
+      <div class="view-bar">
+        <div class="tabs" role="tablist" aria-label="Views">
+          <button type="button" role="tab" id="tab-side" data-view="side"
+                  aria-controls="view-side" aria-selected="true">Side</button>
+          <button type="button" role="tab" id="tab-rear" data-view="rear"
+                  aria-controls="view-rear" aria-selected="false" tabindex="-1">Rear</button>
+          <button type="button" role="tab" id="tab-3d" data-view="3d"
+                  aria-controls="view-3d" aria-selected="false" tabindex="-1">3D</button>
+        </div>
+        <span id="view-hint" class="view-hint">Wheel or pinch to zoom, drag to pan</span>
+        <button type="button" id="fit-view" title="Show the whole drawing">Fit</button>
+      </div>
+      <div id="views" class="views">
+        <div id="view-side" class="view svg-view" role="tabpanel" aria-labelledby="tab-side"></div>
+        <div id="view-rear" class="view svg-view" role="tabpanel" aria-labelledby="tab-rear"
+             hidden></div>
+        <!-- The 3D view: app.js adds three.js's canvas once a model is drawn. -->
+        <div id="view-3d" class="view model-view" role="tabpanel" aria-labelledby="tab-3d"
+             aria-busy="false" hidden>
+          <div id="model-spinner" class="spinner" role="progressbar"
+               aria-label="Making the 3D model" hidden></div>
+          <!-- FR-29: shown, in place of the model, when the browser has no WebGL 2. -->
+          <p id="model-message" class="model-message" hidden>The 3D view needs WebGL 2, which this browser does not provide. The drawings and downloads still work.</p>
+        </div>
+        <div id="engine-status" class="engine-status" role="status">
+          <div class="when-loading">
+            <p>Loading the engine…</p>
+            <progress id="engine-progress" aria-label="Engine download"></progress>
+          </div>
+          <div class="when-failed">
+            <p id="engine-failure" class="engine-failed">The engine could not load.</p>
+            <button type="button" id="engine-retry">Retry</button>
+            <details>
+              <summary>Details</summary>
+              <pre id="engine-error"></pre>
+            </details>
+          </div>
+        </div>
+      </div>
+      <div id="internal-error" class="internal-error" role="alert" hidden>
+        <p>Internal error</p>
+        <details>
+          <summary>Details</summary>
+          <pre id="internal-error-detail"></pre>
+        </details>
+      </div>
+      <pre id="file-problems" class="problems" aria-live="polite" hidden></pre>
+      <pre id="problems" class="problems" aria-live="polite" hidden></pre>
+      <pre id="numbers" class="numbers" aria-label="Frame numbers"></pre>
+    </section>
+    <!-- The "?" guide (FR-33): app.js fills #guide-body from guide.html. -->
+    <aside id="guide" class="guide" aria-labelledby="guide-heading" tabindex="-1" hidden>
+      <div class="guide-bar">
+        <h2 id="guide-heading">Guide</h2>
+        <button type="button" id="close-guide" aria-label="Close the guide">×</button>
+      </div>
+      <div id="guide-body" class="guide-body"><p>Loading the guide…</p></div>
+    </aside>
+  </main>
+  <!-- FR-33: the versions (app.js fills them from version.json and the engine) and the
+       links. The engine is PythonSCAD, GPL-2.0: its source is linked, at the release tag of
+       the engine served once version.json has loaded (FR-34). -->
+  <footer class="footer">
+    <span id="version-scadbike">SCAD-Bike</span>
+    <span id="engine-version" class="when-ready"></span>
+    <span id="version-engine"></span>
+    <a href="https://github.com/fiddlythings/PythonSCAD-Bike" target="_blank"
+       rel="noopener">Source</a>
+    <a href="https://github.com/fiddlythings/PythonSCAD-Bike/blob/main/LICENSE"
+       target="_blank" rel="noopener">Licence: GPL-2.0-or-later</a>
+    <a id="engine-source" href="https://github.com/pythonscad/pythonscad" target="_blank"
+       rel="noopener">PythonSCAD source (GPL-2.0)</a>
+    <a href="https://miter.sketchabike.com/" target="_blank" rel="noopener">Mitre templates</a>
+  </footer>
+</body>
+</html>

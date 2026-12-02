@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 """Checked writes: every output replaces its old file only after passing a check (FR-16)."""
 
 import os
@@ -19,13 +22,19 @@ class BuildError(RuntimeError):
     """An output could not be built, so nothing was written; __cause__ is the error."""
 
 
+def not_built(what: str, err: Exception) -> str:
+    """How an output that could not be built is reported: "<what> not built (<error type>:
+    <message>)", by the command line and by the web page alike (FR-16)."""
+    return f"{what} not built ({type(err).__name__}: {err})"
+
+
 def build_output(what: str, make: Callable[[], bytes]) -> bytes:
-    """`make()`, the output's bytes; on any error, BuildError "<what> not built
-    (<error type>: <message>)". Callers build every output before writing any (FR-16)."""
+    """`make()`, the output's bytes; on any error, BuildError `not_built(what, error)`.
+    Callers build every output before writing any (FR-16)."""
     try:
         return make()
     except Exception as err:
-        raise BuildError(f"{what} not built ({type(err).__name__}: {err})") from err
+        raise BuildError(not_built(what, err)) from err
 
 
 def _target_mode(path: Path) -> int:

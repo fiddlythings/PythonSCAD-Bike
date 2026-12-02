@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 """App layer, pure parts: the parameter panel calls (FR-1, FR-2, FR-15b), the
 numbers dock text (FR-5, FR-6), F6 detection (FR-12a) and the F6 outputs with their one
 console line (FR-12, FR-15c, FR-16).
@@ -329,7 +332,7 @@ def test_output_paths_use_safe_name(tmp_path):
 @pytest.mark.pythonscad
 def test_render_writes_three_checked_files(tmp_path):
     """FR-12, FR-15c, FR-13: F6 with valid input writes the design JSON (values rounded to
-    two decimals, loads back equal), a 2-page PDF and an STL, and says so in one line."""
+    two decimals, loads back equal), a 3-page PDF and an STL, and says so in one line."""
     values = panel.rounded(dict(HW1["values"], design_name="Test frame", head_angle=72.0))
     frame, problems = check(values)
     assert not problems
@@ -339,7 +342,7 @@ def test_render_writes_three_checked_files(tmp_path):
     assert lines == [f"Render: wrote {json_path}, {pdf}, {stl}"]
     assert design_io.load(json_path) == values
     assert json.loads(json_path.read_text())["format_version"] == 1
-    check_pdf(pdf, 2)
+    check_pdf(pdf, 3)
     assert stl.stat().st_size > 0
     assert sorted(p.name for p in tmp_path.iterdir()) == sorted(
         p.name for p in (json_path, pdf, stl))
@@ -349,11 +352,11 @@ GOOD_STL = b"solid t\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0
            b"vertex 0 1 0\nendloop\nendfacet\nendsolid t\n"
 
 # A valid design whose side view is wider than FR-21's 5000 mm page limit:
-# page 1 would be 5712 x 1901 mm.
+# its 1:1 side elevation (page 2) would be 5634 x 1901 mm.
 HUGE = dict(HW1["values"], design_name="Huge", seat_tube_length=2000.0,
             top_tube_length=2000.0, chainstay_length=2000.0, fork_length=2000.0,
             head_tube_length=600.0)
-TOO_LARGE = ("PDF not built (PageTooLarge: page would be 5712 x 1901 mm; the limit is "
+TOO_LARGE = ("PDF not built (PageTooLarge: page would be 5634 x 1901 mm; the limit is "
              "5000 mm per side)")
 
 
@@ -432,9 +435,9 @@ def test_stl_build_failure_writes_nothing(tmp_path, monkeypatch):
 
 
 def test_probe_export_error_gets_a_mode_line(tmp_path):
-    """FR-15c, FR-12a, "nothing fails silently" (ledger T12): an error other than OSError
-    from the probe export gives one mode line naming it; nothing is written and the run
-    does not raise."""
+    """FR-15c, FR-12a and the "silent failure" anti-goal (PRD section 2): an error other
+    than OSError from the probe export gives one mode line naming it; nothing is written
+    and the run does not raise."""
     def export(solid, path):
         raise RuntimeError("probe exploded")
     values = panel.rounded(dict(HW1["values"]))

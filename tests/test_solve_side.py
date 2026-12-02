@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 """Side-view solver tests: PRD 5.3 solving steps and derived numbers."""
 
 import math

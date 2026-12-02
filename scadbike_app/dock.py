@@ -1,7 +1,11 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 """The read-only "Frame numbers" dock (FR-5, FR-6, FR-7) and showing the Customizer (FR-15f).
 
 Qt is touched only from the design's own run, never from a Qt callback: the app crashes
-with a GIL error otherwise (PRD 3). The text is built by `numbers_text`, which is pure.
+with a GIL error otherwise (PRD 3). The text is built by `scadbike.numbers.numbers_text`,
+which is pure and shared with the web page.
 
 Test log (for the app end-to-end tests only): with the environment variable
 SCADBIKE_TEST_LOG=1, `show_numbers` also writes what a person would see, as JSON, to
@@ -17,29 +21,16 @@ import os
 import time
 from pathlib import Path
 
-from scadbike.drawing.sheet import NUMBER_LABELS, title_numbers
 from scadbike.model import Frame
+from scadbike.numbers import INVALID_HEADING, numbers_text  # noqa: F401 (also the dock's API)
 from scadbike.validate import Problem
 
 DOCK_NAME = "scadbike_numbers"
 DOCK_TITLE = "Frame numbers"
 CUSTOMIZER_NAME = "parameterDock"  # the app's own parameter panel
-INVALID_HEADING = "Invalid input, no files written:"
 TEST_LOG_ENV = "SCADBIKE_TEST_LOG"
 TEST_LOG_NAME = "scadbike-numbers.log"
 CONSOLE_NAME = "console"  # the app's console text box (test log only)
-
-# Every PRD 5.3 number is a length in mm, except the top tube slope in degrees.
-_DEGREE_LABELS = {NUMBER_LABELS["top_tube_slope"]: "TT slope (deg)"}
-
-
-def numbers_text(frame: Frame | None, problems: list[Problem]) -> str:
-    """One line per derived number, "<label> (<unit>): <value to 0.1>", in the title block's
-    order; or, with problems, a heading and one line per problem message."""
-    if problems:
-        return "\n".join([INVALID_HEADING] + [f"- {p.message}" for p in problems])
-    return "\n".join(f"{_DEGREE_LABELS.get(label, f'{label} (mm)')}: {value:.1f}"
-                     for label, value in title_numbers(frame.numbers).items())
 
 
 def _main_window():

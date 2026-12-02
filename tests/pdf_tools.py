@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 """Independent PDF checks via Poppler (pdfinfo, pdftotext, pdftoppm).
 
 The point of these helpers is that they are NOT our code: they read our PDFs the way
@@ -5,6 +8,7 @@ a viewer would. Each raises CalledProcessError when the tool rejects the file.
 """
 
 import html
+import math
 import re
 import subprocess
 from pathlib import Path
@@ -59,6 +63,13 @@ def render_png(pdf: Path, prefix: Path, dpi: int = 150) -> list[Path]:
 # --- content-stream reader (independent of the writer's code) -------------------------
 
 
+# One text object as our writer makes it: font and size, `x y Td` or `a b c d x y Tm`, one
+# literal string (escapes and all, so a " ET" or " Tj ET" inside it is part of the text),
+# shown with Tj.
+TEXT_OBJECT = (r"BT /F1 ([\d.]+) Tf ((?:-?[\d.]+ )+)(Td|Tm) "
+               r"\(((?:\\.|[^\\()])*)\) Tj ET")
+
+
 def content_streams(data: bytes) -> list[str]:
     """Each page's content stream, in page order (our writer: one per page)."""
     return [s.decode("latin-1") for s in re.findall(rb"stream\n(.*?)\nendstream", data, re.S)]
@@ -66,7 +77,8 @@ def content_streams(data: bytes) -> list[str]:
 
 def stroked_paths(stream: str) -> list:
     """Every stroked path: (tags, width_pt, closed, [(x_mm, y_mm), ...])."""
-    stream = re.sub(r"BT .*? ET", "", stream, flags=re.S)  # drop text objects
+    stream = re.sub(TEXT_OBJECT, "", stream)  # drop text objects
+    assert not re.search(r"\bBT\b", stream), "a text object of an unknown form"
     out, tags, width, points, operands = [], [], None, None, []
     for token in stream.split():
         if token == "BMC":
@@ -87,6 +99,58 @@ def stroked_paths(stream: str) -> list:
             continue
         operands = []
     return out
+
+
+def _literal(body: str) -> str:
+    """A PDF literal string's text (the bytes between its parentheses), decoded as
+    WinAnsiEncoding (Python's cp1252), the font's encoding."""
+    raw = re.sub(r"\\([0-7]{1,3}|.)",
+                 lambda m: chr(int(m[1], 8)) if m[1][0] in "01234567" else m[1], body)
+    return raw.encode("latin-1").decode("cp1252")
+
+
+def text_runs(stream: str) -> list:
+    """Every text-showing run: (tags, text, size_mm, origin_mm, angle_deg).
+
+    The origin is the start of the run's baseline, from `x y Td` or the text matrix
+    `a b c d x y Tm`; the angle is the matrix's baseline direction, atan2(b, a). A text
+    matrix must be a pure rotation (c = -b, d = a, a^2 + b^2 = 1, to 1e-4): a mirrored,
+    sheared or scaled one, or a text object of another form, is an AssertionError.
+    """
+    out, tags = [], []
+    for m in re.finditer(TEXT_OBJECT + r"|/(\w+) BMC|\bEMC\b|\bBT\b", stream):
+        if m[5]:
+            tags.append(m[5])
+        elif m[0] == "EMC":
+            tags.pop()
+        elif m[0] == "BT":
+            raise AssertionError(f"unreadable text object at {stream[m.start():][:80]!r}")
+        else:
+            nums = [float(v) for v in m[2].split()]
+            if m[3] == "Td":
+                assert len(nums) == 2, m[0]
+                a, b, x, y = 1.0, 0.0, *nums
+            else:
+                assert len(nums) == 6, m[0]
+                a, b, c, d, x, y = nums
+                assert (abs(c + b) <= 1e-4 and abs(d - a) <= 1e-4
+                        and abs(a * a + b * b - 1) <= 1e-4), f"text matrix not a rotation: {m[0]}"
+            out.append((tuple(tags), _literal(m[4]), float(m[1]) / PT, (x / PT, y / PT),
+                        math.degrees(math.atan2(b, a))))
+    return out
+
+
+def run_quad(origin, angle_deg: float, length: float, size: float, shrink: float = 0.0):
+    """Corners (mm) of a run's box: `length` along its baseline from `origin`, from 0.25 x
+    size below the baseline to 1 x size above it (Helvetica's descender is 0.21 em, its
+    ascender 0.72 em), shrunk by `shrink` on every side."""
+    c, s = math.cos(math.radians(angle_deg)), math.sin(math.radians(angle_deg))
+
+    def at(u, v):
+        return (origin[0] + u * c - v * s, origin[1] + u * s + v * c)
+
+    lo, hi = -0.25 * size + shrink, size - shrink
+    return [at(shrink, lo), at(length - shrink, lo), at(length - shrink, hi), at(shrink, hi)]
 
 
 def overlap(poly_a, poly_b) -> bool:

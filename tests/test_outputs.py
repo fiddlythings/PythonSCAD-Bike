@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 """Checked writes and PDF output checks (FR-16: outputs never silently overwrite)."""
 
 import os
@@ -100,10 +103,11 @@ def test_permissions_kept(tmp_path):
 
 
 def test_check_pdf_accepts_good(tmp_path):
-    """FR-16/FR-17: a two-page PDF from our writer passes the two-page check."""
+    """FR-16/FR-17: a three-page PDF from our writer, like the sheet, passes the
+    three-page check."""
     path = tmp_path / "ok.pdf"
-    path.write_bytes(_pdf(2))
-    check_pdf(path, pages=2)
+    path.write_bytes(_pdf(3))
+    check_pdf(path, pages=3)
 
 
 @pytest.mark.parametrize(
@@ -120,11 +124,11 @@ def test_check_pdf_rejects_broken(tmp_path, data):
 
 
 def test_check_pdf_rejects_wrong_page_count(tmp_path):
-    """FR-16/FR-17: a one-page PDF fails when two pages are expected."""
-    path = tmp_path / "one.pdf"
-    path.write_bytes(_pdf(1))
+    """FR-16/FR-17: a two-page PDF fails when the sheet's three pages are expected."""
+    path = tmp_path / "two.pdf"
+    path.write_bytes(_pdf(2))
     with pytest.raises(OutputError, match="page"):
-        check_pdf(path, pages=2)
+        check_pdf(path, pages=3)
 
 
 def test_check_pdf_rejects_oversized_page(tmp_path):

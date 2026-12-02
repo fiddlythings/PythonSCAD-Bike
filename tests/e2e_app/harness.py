@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 """Drive the real PythonSCAD app like a person (PRD 7 "App, end to end").
 
 `AppSession` starts Xvfb on a free display and the PythonSCAD AppImage

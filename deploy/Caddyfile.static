@@ -1,0 +1,29 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+# Caddy for the SCAD-Bike web page in a container (PRD FR-34). It serves the static site in
+# /srv over plain HTTP on port 8080; put an HTTPS reverse proxy in front of it.
+#
+# - precompressed: a file with a .br or .gz sibling goes out as that sibling, encoded, to a
+#   browser that accepts it. The build writes them for every file of 100 KB or more.
+# - Cache-Control "no-cache" on every file, the engine included: a browser revalidates on
+#   each visit and gets a small "304 Not Modified" reply unless the file changed, so a
+#   rebuild or a new engine shows at once.
+# - Content-Type for the two kinds of file Caddy has no type for, the packages' .py files
+#   and the engine's .data file; Caddy sends none for them otherwise. (It knows .wasm.)
+# - admin off: the container has no admin endpoint.
+{
+	admin off
+}
+
+:8080 {
+	root * /srv
+	file_server {
+		precompressed br gzip
+	}
+	header Cache-Control "no-cache"
+	@python path *.py
+	header @python Content-Type "text/x-python; charset=utf-8"
+	@data path *.data
+	header @data Content-Type "application/octet-stream"
+}

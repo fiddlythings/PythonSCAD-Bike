@@ -9,3 +9,4 @@ build/
 /*.pdf
 /*.stl
 /scadbike-numbers.log
+dist/

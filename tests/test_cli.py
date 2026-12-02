@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 """Command line: FR-5, FR-13, FR-14, FR-15b/c/d, FR-16.
 
 Every command runs as a real subprocess (`python -m scadbike ...`). Expected outputs come
@@ -47,13 +50,13 @@ def files(folder: Path) -> list[str]:
 # --- DESIGN.json -> PDF (and STL) -------------------------------------------------------
 
 def test_hw1_writes_checked_pdf_and_skips_stl_on_request(tmp_path):
-    """FR-14, FR-17: `python -m scadbike design.json --no-stl` writes a 2-page PDF next
+    """FR-14, FR-17: `python -m scadbike design.json --no-stl` writes a 3-page PDF next
     to the JSON (name from the file name minus .scadbike.json) and no STL."""
     design = write_design(tmp_path / "sample.scadbike.json", HW1["values"])
     result = run(design, "--no-stl")
     assert result.returncode == 0, result.stderr
     assert files(tmp_path) == ["sample.pdf", "sample.scadbike.json"]
-    check_pdf(tmp_path / "sample.pdf", 2)
+    check_pdf(tmp_path / "sample.pdf", 3)
     assert "sample.pdf" in result.stdout
 
 
@@ -74,7 +77,7 @@ def test_hw1_writes_checked_stl(tmp_path):
     result = run(design)
     assert result.returncode == 0, result.stderr
     assert files(tmp_path) == ["sample.pdf", "sample.scadbike.json", "sample.stl"]
-    check_pdf(tmp_path / "sample.pdf", 2)
+    check_pdf(tmp_path / "sample.pdf", 3)
     check_stl(tmp_path / "sample.stl")
 
 
@@ -91,7 +94,7 @@ def test_without_pythonscad_writes_pdf_and_says_stl_skipped(tmp_path):
     assert result.returncode == 0, result.stderr
     assert SKIPPED in result.stdout
     assert files(tmp_path) == ["sample.pdf", "sample.scadbike.json"]
-    check_pdf(tmp_path / "sample.pdf", 2)
+    check_pdf(tmp_path / "sample.pdf", 3)
 
 
 def test_invalid_design_exits_1_names_param_writes_nothing(tmp_path):
@@ -166,7 +169,7 @@ def test_published_frames_run(tmp_path, ref):
     design = write_design(tmp_path / "ref.json", values)
     result = run(design, "--no-stl")
     assert result.returncode == 0, result.stderr
-    check_pdf(tmp_path / "ref.pdf", 2)
+    check_pdf(tmp_path / "ref.pdf", 3)
 
 
 def test_usage_error_exits_nonzero(tmp_path):
@@ -345,6 +348,20 @@ EVERY_FAULT = {"head_angle": 95, "top_tube_wall": 5.0, "top_tube_od": 10.0,
                "fork_rake": 45.125}
 
 
+def test_design_from_text_matches_read_design(tmp_path):
+    """FR-14, FR-16: design_from_text gives the problems read_design gives for a file
+    with that text, and a frame and values for a valid text."""
+    text = json.dumps({"format_version": 1, "values": two_decimals(**EVERY_FAULT)})
+    path = tmp_path / "p.json"
+    path.write_text(text)
+    frame, values, problems = cli.design_from_text(text)
+    assert (frame, values) == (None, None) and len(problems) == 3
+    assert problems == cli.read_design(path)[2]
+    good = to_json(HW1["values"])
+    frame, values, problems = cli.design_from_text(good)
+    assert frame is not None and values == HW1["values"] and problems == []
+
+
 def _app_problem_lines(values: dict) -> list[str]:
     """The problem lines the app shows for these values (dock text, FR-5), plus the
     decimal line: the wording the command line must match."""
@@ -508,7 +525,7 @@ def test_stl_failure_is_a_write_failure(tmp_path, capsys, monkeypatch, error):
 
 
 # A valid design whose side view is wider than FR-21's 5000 mm page limit:
-# page 1 would be 5712 x 1901 mm.
+# its 1:1 side elevation (page 2) would be 5634 x 1901 mm.
 HUGE = dict(HW1["values"], seat_tube_length=2000.0, top_tube_length=2000.0,
             chainstay_length=2000.0, fork_length=2000.0, head_tube_length=600.0)
 
@@ -524,7 +541,7 @@ def test_page_too_large_exits_1_writes_nothing(tmp_path, stl):
     result = run(design, *(() if stl else ("--no-stl",)))
     assert result.returncode == 1, result.stderr
     assert result.stderr.splitlines() == [
-        "- PDF not built (PageTooLarge: page would be 5712 x 1901 mm; the limit is "
+        "- PDF not built (PageTooLarge: page would be 5634 x 1901 mm; the limit is "
         "5000 mm per side)"]
     assert result.stdout == ""
     assert (tmp_path / "huge.pdf").read_bytes() == b"old pdf"

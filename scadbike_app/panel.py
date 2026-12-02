@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 """The parameter panel (FR-1, FR-2, FR-15b): one `add_parameter` call per input.
 
 The calls use PythonSCAD 1.2.2's `add_parameter` keywords (range, step, options, group,

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 """Frame input definitions: the single source for the panel, design files and CLI.
 
 Names, defaults and ranges follow PRD 5.2. Labels carry no unit; the panel adds it.

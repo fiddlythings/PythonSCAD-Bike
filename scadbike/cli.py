@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 """Command line (FR-14, FR-15d, FR-16).
 
     python -m scadbike DESIGN.json [--no-stl]
@@ -52,15 +55,11 @@ class _Parser(argparse.ArgumentParser):
 
 # --- shared ---------------------------------------------------------------------------
 
-def read_design(path: Path):
-    """(frame, values, problems) for a design file, every problem found in one pass:
-    structure and types (design_io), then FR-5 validation in the app's wording
+def design_from_text(text: str):
+    """(frame, values, problems) for a design's JSON text, every problem found in one
+    pass: structure and types (design_io), then FR-5 validation in the app's wording
     (scadbike.validate) when the structure is sound, and the two-decimal rule (FR-15b)
-    judged from the file's text. frame and values are None unless there is no problem."""
-    try:
-        text = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as err:
-        return None, None, [f"{path}: cannot read ({err})"]
+    judged from the text. frame and values are None unless there is no problem."""
     decimals = decimal_problems(text)
     try:
         values = from_json(text)
@@ -69,6 +68,15 @@ def read_design(path: Path):
     frame, fr5 = check(values)
     problems = [p.message for p in fr5] + decimals
     return (None, None, problems) if problems else (frame, values, [])
+
+
+def read_design(path: Path):
+    """(frame, values, problems) for a design file: its text through design_from_text."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as err:
+        return None, None, [f"{path}: cannot read ({err})"]
+    return design_from_text(text)
 
 
 def output_base(design: Path) -> Path:
@@ -111,7 +119,7 @@ def build(design: Path, stl: bool) -> int:
         except BuildError as err:
             raise OutputError(f"{stl_path}: {err}") from None
 
-    write_checked(pdf, pdf_data, lambda p: check_pdf(p, 2))
+    write_checked(pdf, pdf_data, lambda p: check_pdf(p, 3))
     print(f"wrote {pdf}")
     if skipped:
         print(STL_SKIPPED)

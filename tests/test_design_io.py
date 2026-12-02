@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 """Design file tests (FR-13: JSON design file with format version and every input)."""
 
 import json
@@ -7,7 +10,7 @@ import stat
 import pytest
 
 from scadbike import design_io
-from scadbike.params import defaults
+from scadbike.params import PARAMS, defaults
 
 
 def _doc(**changes):
@@ -25,6 +28,19 @@ def _problems(doc):
 def test_round_trip():
     """FR-13: a design survives to_json then from_json unchanged."""
     assert design_io.from_json(design_io.to_json(defaults())) == defaults()
+
+
+def test_int_values_load_as_float():
+    """FR-13, FR-30: a number written without a decimal point (73, as JavaScript writes
+    73.0) loads as a float, so to_json writes the same bytes whichever way it was written."""
+    numbers = [p.name for p in PARAMS if not isinstance(p.default, str)]
+    as_int = _doc(seat_angle=73, bb_drop=70)
+    values = design_io.from_json(json.dumps(as_int))
+    assert all(type(values[name]) is float for name in numbers)
+    as_float = _doc(seat_angle=73.0, bb_drop=70.0)
+    assert design_io.to_json(values) == design_io.to_json(
+        design_io.from_json(json.dumps(as_float)))
+    assert '"seat_angle": 73.0' in design_io.to_json(values)
 
 
 def test_json_shape():

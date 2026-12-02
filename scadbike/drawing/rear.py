@@ -1,4 +1,7 @@
-"""Rear triangle of a solved frame (FR-19, FR-22): page 2 of the layout sheet.
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""Rear triangle of a solved frame (FR-19, FR-22): page 3 of the layout sheet.
 
 Three views, all at 1:1:
 
@@ -8,41 +11,44 @@ Three views, all at 1:1:
   the chainstay outlines ending on its rear face, a dropout plate on each side (FR-11,
   scadbike.dropouts: 40 mm long in x, centred on the axle, inner face at y = +-rear_old/2,
   dropout_thickness thick outward), an axle mark, and the dimensions O.L.D. (between the
-  plates' inner faces), CS @dropout, SS @dropout (stacked behind the dropouts,
-  smallest span innermost), CS @BB (in front of the shell) and SS @top (next to the seat
-  stay junction).
+  plates' inner faces), the chainstay and seat stay spacings at the dropouts (stacked
+  behind the dropouts, STACK_STEP apart, smallest span innermost), the chainstay spacing
+  at the BB (in front of the shell) and the seat stay spacing at the top (next to the seat
+  stay junction). Labelled "O.L.D. <value>mm" and "<value>mm" (FR-18).
 - chainstay_true / seat_stay_true: the left stay in its own plane, the vertical plane
   that contains the stay (and so the vertical through its rear end). Drawing coordinates:
   x = horizontal distance from the stay's rear (dropout) end, measured along the stay's
   top-down direction; y = model z. The drawn length is therefore the true 3D length and
   the drawn slope the stay's angle to horizontal. Each view has the centre line, both
-  outline edges, an axle mark at the dropout end, the length dimension "<CS|SS> true L"
-  and the angle to horizontal "<CS|SS> true A°", measured at the dropout end from a
-  horizontal ray pointing forward.
+  outline edges, an axle mark at the dropout end, the length dimension "<L>mm" and the
+  angle to horizontal "<A>°", measured at the dropout end from a horizontal ray pointing
+  forward.
 
-Every group is a marked-content sequence (Centre*, Outline*, Axle*, Dim*), as on page 1.
+Every group is a marked-content sequence (Centre*, Outline*, Axle*, Dim*), as on page 2.
+In each view, dimension and extension lines are broken where they would pass behind
+another dimension's label (FR-18, dims.break_dim_lines).
 """
 
 import math
 
-from scadbike.drawing.dims import LABEL_GAP, axle_mark, label_at, linear_dim
-from scadbike.drawing.primitives import (
-    Arc,
-    Line,
-    Marked,
-    Point,
-    Polyline,
-    View,
-    bbox,
-    text_width,
+from scadbike.drawing.dims import (
+    axle_mark,
+    break_dim_lines,
+    deg_label,
+    label_at,
+    linear_dim,
+    mm_label,
 )
+from scadbike.drawing.primitives import Arc, Line, Marked, Point, Polyline, View, bbox
 from scadbike.drawing.side import _Body, _outline
 from scadbike.dropouts import PLATE_LENGTH, plate_mid
 from scadbike.model import Frame
 
 DIM_GAP = 15.0  # first dimension line this far from the feature it measures
-STACK_GAP = 6.0  # between a stacked dimension's label and the next dimension line
-CLEAR = 3.0  # a label kept this far from the BB shell zone
+# Stacked parallel dimension lines this far apart (FR-18): their labels, enlarged on
+# screen at Fit (FR-28), still clear each other.
+STACK_STEP = 20.0
+CLEAR = 3.0  # a dimension kept this far from the BB shell zone
 TRUE_OFFSET = 12.0  # length dimension this far beyond the stay's outline
 ANGLE_RADIUS = 120.0
 
@@ -70,8 +76,8 @@ def rear_views(frame: Frame, *, rear_old: float, dropout_thickness: float,
     the design's values.
     """
     return [_plan(frame, rear_old, dropout_thickness, bb_shell_od, bb_shell_width),
-            _true_view(frame, "chainstay_l", "Chainstay", "CS"),
-            _true_view(frame, "seat_stay_l", "SeatStay", "SS")]
+            _true_view(frame, "chainstay_l", "Chainstay"),
+            _true_view(frame, "seat_stay_l", "SeatStay")]
 
 
 def _plan(frame: Frame, rear_old: float, thickness: float, shell_od: float,
@@ -101,47 +107,41 @@ def _plan(frame: Frame, rear_old: float, thickness: float, shell_od: float,
     items.append(Marked("AxleRear", axle_mark(axle)))
 
     # Behind the dropouts, stacked outwards from the smallest span.
-    spans = sorted([(rear_old, "Old", "O.L.D."),
-                    (n["cs_dropout_l"][1] - n["cs_dropout_r"][1], "CsDropout", "CS @dropout"),
-                    (n["ss_dropout_l"][1] - n["ss_dropout_r"][1], "SsDropout", "SS @dropout")])
+    spans = sorted([(rear_old, "Old", "O.L.D. "),
+                    (n["cs_dropout_l"][1] - n["cs_dropout_r"][1], "CsDropout", ""),
+                    (n["ss_dropout_l"][1] - n["ss_dropout_r"][1], "SsDropout", "")])
     x_feature = axle[0] - PLATE_LENGTH / 2
     x_line = x_feature - DIM_GAP
-    for span, tag, name in spans:
-        label = f"{name} {span:.1f}"
-        items.append(Marked("Dim" + tag, _across(x_feature, x_line, span, label)))
-        x_line -= LABEL_GAP + text_width(label) + STACK_GAP
+    for span, tag, prefix in spans:
+        items.append(Marked("Dim" + tag,
+                            _across(x_feature, x_line, span, prefix + mm_label(span))))
+        x_line -= STACK_STEP
 
     # In front of the shell.
     front = bb[0] + shell_od / 2
     cs_bb = n["cs_bb_l"][1] - n["cs_bb_r"][1]
-    dim_cs_bb = Marked("DimCsBb", _across(front, front + DIM_GAP, cs_bb, f"CS @BB {cs_bb:.1f}"))
+    dim_cs_bb = Marked("DimCsBb", _across(front, front + DIM_GAP, cs_bb, mm_label(cs_bb)))
     items.append(dim_cs_bb)
     items.append(Marked("DimSsTop", _ss_top(n, (bb[0] - shell_od / 2, bbox([dim_cs_bb])[2]))))
-    return View("plan", items)
+    return View("plan", break_dim_lines(items))
 
 
 def _ss_top(n: dict, zone: tuple[float, float]) -> list:
-    """SS @top next to the seat stay junction: in front of it if the label stays clear of
-    the BB shell zone (shell rear face to the CS @BB label), else behind it, else in
-    front of the zone."""
+    """The seat stay spacing at the top, next to the seat stay junction: in front of it if
+    the whole dimension stays clear of the BB shell zone (shell rear face to the far end of
+    the dimension in front of the shell), else behind it, else in front of the zone."""
     x_top = n["ss_top_l"][0]
     span = n["ss_top_l"][1] - n["ss_top_r"][1]
-    label = f"SS @top {span:.1f}"
-    reach = DIM_GAP + LABEL_GAP + text_width(label)
-
-    def clear(lo: float, hi: float) -> bool:
-        return hi + CLEAR <= zone[0] or lo - CLEAR >= zone[1]
-
-    if clear(x_top, x_top + reach):
-        x_line = x_top + DIM_GAP
-    elif clear(x_top - reach, x_top):
-        x_line = x_top - DIM_GAP
-    else:
-        x_line = zone[1] + DIM_GAP
-    return _across(x_top, x_line, span, label)
+    label = mm_label(span)
+    for x_line in (x_top + DIM_GAP, x_top - DIM_GAP):
+        dim = _across(x_top, x_line, span, label)
+        lo, _, hi, _ = bbox(dim)
+        if hi + CLEAR <= zone[0] or lo - CLEAR >= zone[1]:
+            return dim
+    return _across(x_top, zone[1] + DIM_GAP, span, label)
 
 
-def _true_view(frame: Frame, tube: str, tag: str, short: str) -> View:
+def _true_view(frame: Frame, tube: str, tag: str) -> View:
     n = frame.nodes
     t = next(t for t in frame.tubes if t.name == tube)
     other3, rear3 = n[t.start], n[t.end]  # stays run from the front end to the dropout
@@ -161,7 +161,7 @@ def _true_view(frame: Frame, tube: str, tag: str, short: str) -> View:
                    Marked(f"Axle{tag}True", axle_mark(rear)),
                    Marked(f"Dim{tag}True",
                           linear_dim(rear, other, side * (t.od / 2 + TRUE_OFFSET),
-                                     f"{short} true {length:.1f}"))]
+                                     mm_label(length)))]
 
     angle_items: list = []
     if angle > 1e-6:
@@ -172,7 +172,7 @@ def _true_view(frame: Frame, tube: str, tag: str, short: str) -> View:
         at, away = (ANGLE_RADIUS, rear[1]), (0, -1)
     else:  # clear of the stay's upper edge, which is on the ray when the stay is flat
         at, away = (ANGLE_RADIUS, rear[1] + t.od / 2), (0, 1)
-    angle_items.append(label_at(at, away, f"{short} true {angle:.1f}°"))
+    angle_items.append(label_at(at, away, deg_label(angle)))
     items.append(Marked(f"Dim{tag}Angle", angle_items))
-    return View(f"{tube.removesuffix('_l')}_true", items)
+    return View(f"{tube.removesuffix('_l')}_true", break_dim_lines(items))
 

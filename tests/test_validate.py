@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 """Validation and error reporting (PRD FR-5, FR-15c)."""
 
 import pytest

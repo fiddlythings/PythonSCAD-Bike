@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 """3D solver tests: layouts, rear triangle and fork (PRD 5.4)."""
 
 import math

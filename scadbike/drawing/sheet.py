@@ -1,10 +1,15 @@
-"""The 1:1 layout sheet PDF (FR-17, FR-20): page 1 side elevation, page 2 rear triangle."""
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""The layout sheet PDF (FR-17, FR-20): page 1 the overview (the side elevation fitted to
+A4 at 1:N), page 2 the side elevation at 1:1, page 3 the rear triangle at 1:1."""
 
 from scadbike import __version__
+from scadbike.drawing.primitives import TEXT_SIZE, View
 from scadbike.drawing.rear import rear_views
 from scadbike.drawing.side import side_view
 from scadbike.model import Frame
-from scadbike.pdf.page import TitleBlock, layout_page
+from scadbike.pdf.page import TitleBlock, layout_page, overview_page
 from scadbike.pdf.writer import render_pdf
 
 # Title block labels for Frame.numbers (PRD 5.3), in display order. Lengths in mm.
@@ -52,9 +57,11 @@ def title_numbers(numbers: dict[str, float]) -> dict[str, float]:
 
 
 def make_pdf(frame: Frame, values: dict, today: str) -> bytes:
-    """The layout sheet for a solved frame: page 1 side elevation, page 2 rear triangle
-    (plan and true-length stays), each with the title block. Sizes the Frame does not
-    carry (BB shell, O.L.D., dropout thickness) come from the design's values."""
+    """The layout sheet for a solved frame: page 1 the overview, the side elevation drawn
+    at 1:N to fit A4 (FR-17); page 2 the side elevation at 1:1; page 3 the rear triangle
+    at 1:1 (plan and true-length stays); each with the title block. Sizes the Frame does
+    not carry (BB shell, O.L.D., dropout thickness) come from the design's values. The
+    1:1 pages are laid out first, so a page too large for FR-21 is reported as such."""
     title = TitleBlock(
         design_name=values["design_name"],
         date=today,
@@ -62,8 +69,13 @@ def make_pdf(frame: Frame, values: dict, today: str) -> bytes:
         version=__version__,
         numbers=title_numbers(frame.numbers),
     )
-    side = side_view(frame, bb_shell_od=values["bb_shell_od"])
+
+    def side_at(text_size: float) -> View:
+        return side_view(frame, bb_shell_od=values["bb_shell_od"], text_size=text_size)
+
     rear = rear_views(frame, rear_old=values["rear_old"],
                       dropout_thickness=values["dropout_thickness"],
                       bb_shell_od=values["bb_shell_od"], bb_shell_width=values["bb_shell_width"])
-    return render_pdf([layout_page([side], title), layout_page(rear, title)])
+    side_page = layout_page([side_at(TEXT_SIZE)], title)
+    rear_page = layout_page(rear, title)
+    return render_pdf([overview_page(side_at, title), side_page, rear_page])

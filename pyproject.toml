@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 [build-system]
 requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
@@ -13,18 +16,20 @@ license-files = ["LICENSE"]
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest", "pythonscad>=1.2.2", "python-xlib"]
+dev = ["pytest", "pythonscad>=1.2.2", "python-xlib", "playwright"]
 
 [project.scripts]
 scadbike = "scadbike.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["scadbike*", "scadbike_3d*", "scadbike_app*"]
+include = ["scadbike*", "scadbike_3d*", "scadbike_app*", "scadbike_web*"]
 
 [tool.pytest.ini_options]
-addopts = "-m 'not app'"
+addopts = "-m 'not app and not web'"
 testpaths = ["tests"]
 markers = [
     "app: needs the PythonSCAD AppImage and Xvfb",
+    "web: needs the built web page (tools/build_web.py) and Playwright browsers",
     "pythonscad: needs the pythonscad pip module",
+    "webgl: draws with WebGL; Firefox runs in a window on a private Xvfb display",
 ]

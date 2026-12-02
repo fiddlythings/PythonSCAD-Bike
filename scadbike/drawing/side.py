@@ -1,4 +1,8 @@
-"""Side elevation of a solved frame (FR-18, FR-22): page 1 of the layout sheet.
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""Side elevation of a solved frame (FR-18, FR-22): page 2 of the layout sheet at 1:1,
+and page 1, the overview, at 1:N (FR-17).
 
 Model (x, z) maps to drawing (x, y); y (left/right) is dropped. Drawn, all at 1:1:
 - centre lines (style centre) of the four main tubes, one chainstay, one seat stay and
@@ -8,7 +12,13 @@ Model (x, z) maps to drawing (x, y); y (left/right) is dropped. Drawn, all at 1:
   tube or BB shell it joins; head tube, seat tube top and steerer top capped; the BB shell
   as a circle of its OD; stays and blades run to the axle (dropouts are not drawn);
 - axle marks at both axles; no wheels (FR-4);
-- the FR-18 dimensions and angles, labelled with values measured from the solved frame.
+- the FR-18 dimensions and angles, labelled with values measured from the solved frame:
+  lengths "<value>mm" (named only for Stack, Reach and WB), angles "<value>°". Labels are
+  laid out for the text size asked for: FR-21's 3.5 mm on the 1:1 page, 3 x N mm for the
+  overview, which is then scaled to 1:N so its text is 3 mm on the paper (FR-17). Gaps,
+  ticks and the clearances that keep labels off the tubes grow with the text.
+- dimension and extension lines broken where they would pass behind another dimension's
+  label (FR-18, dims.break_dim_lines).
 
 Every group is a marked-content sequence: Centre<Tube>, Outline<Tube>, SteeringAxis,
 Axle<Name>, Dim<Name>, so the PDF can be checked item by item.
@@ -16,26 +26,44 @@ Axle<Name>, Dim<Name>, so the PDF can be checked item by item.
 
 import math
 
-from scadbike.drawing.dims import angle_dim, axle_mark, linear_dim
+from scadbike.drawing.dims import (
+    AXLE_CROSS,
+    angle_dim,
+    annotation_scale,
+    axle_mark,
+    break_dim_lines,
+    deg_label,
+    label_depth,
+    linear_dim,
+    mm_label,
+)
 from scadbike.drawing.primitives import (
+    TEXT_SIZE,
     Circle,
     Line,
     Marked,
     Point,
     Polyline,
+    Text,
     View,
     bbox,
     item_points,
+    text_box,
 )
 from scadbike.model import Frame
 
-# Dimension placement, mm from the feature (chosen by visual check of the drawn page).
+# Dimension placement, mm from the feature (chosen by visual check of the drawn page at
+# 3.5 mm text). The offsets of dimensions whose label sits between the line and a tube
+# are at least these, and more for larger text (_clear_of), so labels stay clear of the
+# tubes at any text size (FR-17, FR-18).
 TT_CLEAR = 15.0  # above the top tube, clear of the seat tube top and steerer top
 ST_OFFSET = 45.0  # behind the seat tube
 HT_OFFSET = 45.0  # in front of the head tube
 FORK_OFFSET = 70.0  # in front of the fork blade (clear of the HT dimension's end)
 RAKE_OFFSET = 20.0  # below the axle, along the steering axis
-CS_OFFSET = 40.0  # below the chainstay
+CS_OFFSET = 40.0  # below the chainstay, at least
+CS_CLEAR = 3.0  # the chainstay label this far below the BB drop dimension's BB-height line
+LABEL_CLEAR = 2.0  # a label this far at least from the tube it sits beside
 BB_DROP_BEHIND = 40.0  # behind the rear axle
 STA_RADIUS = 120.0
 HTA_RADIUS = 50.0
@@ -137,8 +165,10 @@ def _deg_from_back(p_from: Point, p_to: Point) -> float:
     return math.degrees(math.atan2(p_to[1] - p_from[1], -(p_to[0] - p_from[0])))
 
 
-def side_view(frame: Frame, bb_shell_od: float | None = None) -> View:
-    """The side elevation of `frame`: geometry, axle marks and FR-18 dimensions.
+def side_view(frame: Frame, bb_shell_od: float | None = None,
+              text_size: float = TEXT_SIZE) -> View:
+    """The side elevation of `frame`: geometry, axle marks and FR-18 dimensions, with the
+    labels laid out for `text_size` (mm, in the drawing's own units).
 
     The Frame carries no BB shell; given `bb_shell_od`, the shell is drawn as a circle and
     the seat tube, down tube and chainstay outlines end on it, else they run to the BB.
@@ -198,8 +228,9 @@ def side_view(frame: Frame, bb_shell_od: float | None = None) -> View:
     items.append(Marked("AxleRear", axle_mark(n["rear_axle"])))
     items.append(Marked("AxleFront", axle_mark(fa)))
 
-    items += _dimensions(items, n, num, foot, rake, fwd)
-    return View("side", items)
+    radius = {"seat_tube": st.r, "head_tube": ht.r, "fork": fb.r, "chainstay": cs.r}
+    items += _dimensions(items, n, num, foot, rake, fwd, radius, text_size)
+    return View("side", break_dim_lines(items))
 
 
 def _unit_between(a: Point, b: Point) -> Point:
@@ -207,9 +238,36 @@ def _unit_between(a: Point, b: Point) -> Point:
     return ((b[0] - a[0]) / d, (b[1] - a[1]) / d)
 
 
-def _dimensions(geometry: list, n: dict, num: dict, foot: Point, rake: float, fwd: Point) -> list:
-    """FR-18 dimensions and angles. Local ones first; stack, reach and wheelbase then go
-    outside the bounding box of everything drawn so far."""
+def _clear_of(base: float, reach: float, size: float) -> float:
+    """A dimension line's distance from the line through what it measures: `base`, or,
+    for larger text, enough for a label of `size` between the two to stay LABEL_CLEAR
+    (scaled with the text) off a feature reaching `reach` towards the line (a tube's
+    radius; 0 for a bounding box). For 3.5 mm text and tubes up to 60 mm OD `base` is
+    always the larger."""
+    return max(base, reach + label_depth(size) + LABEL_CLEAR * annotation_scale(size))
+
+
+def _chainstay_dim(ra: Point, bb: Point, r: float, size: float) -> list:
+    """The chainstay dimension below the chainstay (radius `r`). Its label sits between the
+    line and the chainstay (FR-18), so the line goes low enough that the label stays clear
+    of the stay and CS_CLEAR (scaled with the text) below the BB drop dimension's extension
+    line, which runs back from the BB at BB height."""
+    label = mm_label(math.dist(ra, bb))
+    offset = _clear_of(CS_OFFSET, r, size)
+    dim = linear_dim(ra, bb, -offset, label, size=size)
+    [text] = [i for i in dim if isinstance(i, Text)]
+    lift = max(y for _, y in text_box(text)) - (bb[1] - CS_CLEAR * annotation_scale(size))
+    if lift <= 0:
+        return dim
+    cos_slope = abs(bb[0] - ra[0]) / math.dist(ra, bb)  # moving the line by d lowers it d cos
+    return linear_dim(ra, bb, -(offset + lift / cos_slope), label, size=size)
+
+
+def _dimensions(geometry: list, n: dict, num: dict, foot: Point, rake: float, fwd: Point,
+                radius: dict, size: float) -> list:
+    """FR-18 dimensions and angles, labelled in text of `size`; `radius` holds the radii
+    of the tubes whose dimension labels sit beside them. Local ones first; stack, reach and
+    wheelbase then go outside the bounding box of everything drawn so far."""
     bb, ra, fa = n["bb"], n["rear_axle"], n["front_axle"]
     crown, top = n["crown_race"], n["head_tube_top"]
     sta = _deg_from_back(bb, n["seat_tube_top"])
@@ -224,31 +282,44 @@ def _dimensions(geometry: list, n: dict, num: dict, foot: Point, rake: float, fw
     tt_offset = TT_CLEAR + max((p[0] - n["st_tt"][0]) * tt_up[0]
                                + (p[1] - n["st_tt"][1]) * tt_up[1] for p in ends)
 
+    # FR-18 label text: a length is "<value>mm", named only where the number alone would be
+    # ambiguous (Stack, Reach, WB); an angle is "<value>°".
     dims = {
         "TopTube": linear_dim(n["st_tt"], n["tt_ht"], tt_offset,
-                              f"TT {num['tube_length:top_tube']:.1f}"),
-        "SeatTube": linear_dim(bb, n["seat_tube_top"], ST_OFFSET,
-                               f"ST {num['tube_length:seat_tube']:.1f}"),
-        "HeadTube": linear_dim(n["head_tube_bottom"], top, -HT_OFFSET,
-                               f"HT {num['tube_length:head_tube']:.1f}"),
-        "Fork": linear_dim(fa, crown, -FORK_OFFSET, f"Fork {math.dist(fa, crown):.1f}"),
-        "Rake": linear_dim(foot, fa, -RAKE_OFFSET, f"Rake {rake:.1f}", direction=fwd),
-        "Chainstay": linear_dim(ra, bb, -CS_OFFSET, f"CS {math.dist(ra, bb):.1f}"),
-        "BbDrop": linear_dim(bb, ra, bb[0] - ra[0] + BB_DROP_BEHIND,
-                             f"BB drop {ra[1] - bb[1]:.1f}", direction=(0, 1)),
+                              mm_label(num["tube_length:top_tube"]), size=size),
+        "SeatTube": linear_dim(bb, n["seat_tube_top"],
+                               _clear_of(ST_OFFSET, radius["seat_tube"], size),
+                               mm_label(num["tube_length:seat_tube"]), size=size),
+        "HeadTube": linear_dim(n["head_tube_bottom"], top,
+                               -_clear_of(HT_OFFSET, radius["head_tube"], size),
+                               mm_label(num["tube_length:head_tube"]), size=size),
+        "Fork": linear_dim(fa, crown, -_clear_of(FORK_OFFSET, radius["fork"], size),
+                           mm_label(math.dist(fa, crown)), size=size),
+        # The axle mark's arm is what reaches towards the rake dimension.
+        "Rake": linear_dim(foot, fa, -_clear_of(RAKE_OFFSET, AXLE_CROSS / 2, size),
+                           mm_label(rake), direction=fwd, size=size),
+        "Chainstay": _chainstay_dim(ra, bb, radius["chainstay"], size),
+        "BbDrop": linear_dim(bb, ra, bb[0] - ra[0] + BB_DROP_BEHIND, mm_label(ra[1] - bb[1]),
+                             direction=(0, 1), size=size),
         "SeatAngle": [Line(bb, (bb[0] - STA_RADIUS - 5, bb[1]), "dim")]
-        + angle_dim(bb, 180 - sta, 180, STA_RADIUS, f"STA {sta:.1f}°"),
+        + angle_dim(bb, 180 - sta, 180, STA_RADIUS, deg_label(sta), size=size),
         "HeadAngle": [Line(foot, (foot[0] - HTA_RADIUS - 5, foot[1]), "dim")]
-        + angle_dim(foot, 180 - hta, 180, HTA_RADIUS, f"HTA {hta:.1f}°"),
+        + angle_dim(foot, 180 - hta, 180, HTA_RADIUS, deg_label(hta), size=size),
     }
     items = [Marked("Dim" + k, v) for k, v in dims.items()]
 
     # Outer dimensions, placed against the bounding box of the geometry and local dims.
+    # Stack's label (vertical, left of its line) and WB's (above its line) face the
+    # drawing, so their gap must hold the label; Reach's sits above its line, outside.
     xmin, ymin, xmax, ymax = bbox(geometry + items)
+    facing = _clear_of(OUTER_GAP, 0.0, size)
     items.append(Marked("DimStack", linear_dim(
-        bb, top, -(xmax + OUTER_GAP - bb[0]), f"Stack {num['stack']:.1f}", direction=(0, 1))))
+        bb, top, -(xmax + facing - bb[0]), "Stack " + mm_label(num["stack"]),
+        direction=(0, 1), size=size)))
     items.append(Marked("DimReach", linear_dim(
-        bb, top, ymax + OUTER_GAP - bb[1], f"Reach {num['reach']:.1f}", direction=(1, 0))))
+        bb, top, ymax + OUTER_GAP - bb[1], "Reach " + mm_label(num["reach"]),
+        direction=(1, 0), size=size)))
     items.append(Marked("DimWheelbase", linear_dim(
-        ra, fa, ymin - OUTER_GAP - ra[1], f"WB {num['wheelbase']:.1f}", direction=(1, 0))))
+        ra, fa, ymin - facing - ra[1], "WB " + mm_label(num["wheelbase"]),
+        direction=(1, 0), size=size)))
     return items

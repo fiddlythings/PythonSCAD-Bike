@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 """Solved-frame data types shared by the solver, validation, 3D model and drawings."""
 
 from dataclasses import dataclass

@@ -1,0 +1,557 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""The form, the frame numbers and the live drawings (PRD FR-27, FR-28, FR-32).
+
+Every test types real keys into the built page, as a person would, and compares what the page
+shows with the core's own output for the same values. A few tests serve a changed copy of the
+bridge or the worker through Playwright's routing (a test double at the network level, not a
+page hook): it slows updates down, raises inside the bridge, answers malformed or unasked-for
+replies, or aborts the engine, for chosen inputs.
+"""
+
+import re
+import time
+import xml.etree.ElementTree as ET
+
+import pytest
+from conftest import (BRIDGE, core_text, core_type_problem, expect_downloads, field, open_ready,
+                      retype, screenshot, serve_bridge, wait_ready, wait_text)
+from playwright.sync_api import expect
+
+from scadbike.drawing.rear import rear_views
+from scadbike.drawing.side import side_view
+from scadbike.drawing.svg import combine_views, view_svg
+from scadbike.pdf.writer import DASHES_MM, WIDTHS_MM, _num
+from scadbike.params import GROUPS, PARAMS, defaults
+from scadbike.validate import check
+from scadbike_app.panel import description
+from scadbike_web.bridge import SCREEN_MARGIN
+
+pytestmark = pytest.mark.web
+
+SEAT_ANGLE = "Seat tube angle (deg)"
+HEAD_ANGLE = "Head tube angle (deg)"
+DATA = "**/engine/pythonscad.data"
+LOAD_FAILED = "The engine could not load"
+LOADING = "Loading the engine…"
+CRASHED = "The engine stopped unexpectedly"
+
+
+# --- what the core shows (at the page's margin, from the bridge) ---------------------------
+
+def core_side_svg(values: dict) -> str:
+    frame, problems = check(values)
+    assert problems == []
+    return view_svg(side_view(frame, bb_shell_od=values["bb_shell_od"]), margin=SCREEN_MARGIN)
+
+
+def core_rear_svg(values: dict) -> str:
+    frame, problems = check(values)
+    assert problems == []
+    return view_svg(combine_views(rear_views(
+        frame, rear_old=values["rear_old"], dropout_thickness=values["dropout_thickness"],
+        bb_shell_od=values["bb_shell_od"], bb_shell_width=values["bb_shell_width"])),
+        margin=SCREEN_MARGIN)
+
+
+# --- comparing drawings by what they draw (browsers re-serialise SVG markup) ------------------
+
+_NUMBER = re.compile(r"-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?")
+
+
+def _rounded(value: str) -> str:
+    """Every number in an attribute value rounded to 0.001."""
+    return _NUMBER.sub(lambda m: f"{float(m.group()) + 0.0:.3f}".replace("-0.000", "0.000"),
+                       value)
+
+
+def _items(elements) -> list:
+    return [[tag, {k: _rounded(v) for k, v in attrs.items()}, text]
+            for tag, attrs, text in elements]
+
+
+def svg_items(markup: str) -> list:
+    """[element name, attributes with numbers rounded, text of a leaf] in document order."""
+    root = ET.fromstring(markup)
+    return _items([e.tag.rsplit("}", 1)[-1], dict(e.attrib),
+                   "".join(e.itertext()) if len(e) == 0 else ""] for e in root.iter())
+
+
+DOM_ITEMS = """(svg) => [svg, ...svg.querySelectorAll('*')].map((e) => [
+  e.localName,
+  Object.fromEntries([...e.attributes].filter((a) => a.name !== 'xmlns')
+                     .map((a) => [a.name, a.value])),
+  e.children.length ? '' : e.textContent])"""
+
+
+def dom_items(svg) -> list:
+    return _items(svg.evaluate(DOM_ITEMS))
+
+
+# --- the tests ----------------------------------------------------------------------------
+
+FORM = """() => [...document.querySelectorAll('#inputs details')].map((d) => ({
+  group: d.querySelector('summary').textContent,
+  open: d.open,
+  fields: [...d.querySelectorAll('input, select')].map((e) => ({
+    label: e.labels.length === 1 ? e.labels[0].textContent : null,
+    name: e.name,
+    kind: e.localName === 'select' ? 'select' : e.type,
+    value: e.value,
+    title: e.title,
+    options: e.localName === 'select' ? [...e.options].map((o) => [o.value, o.text]) : null,
+  })),
+}))"""
+
+
+def _expected_field(p) -> dict:
+    if p.choices is not None:
+        return {"label": description(p), "name": p.name, "kind": "select", "value": p.default,
+                "title": "", "options": [[c, c.capitalize()] for c in p.choices]}
+    if isinstance(p.default, str):
+        return {"label": description(p), "name": p.name, "kind": "text", "value": p.default,
+                "title": "", "options": None}
+    return {"label": description(p), "name": p.name, "kind": "text",
+            "value": f"{p.default:.2f}",
+            "title": f"{p.minimum:g} to {p.maximum:g} {p.unit}, in steps of {p.step:g}",
+            "options": None}
+
+
+def test_form_matches_params(page, site):
+    """FR-27: the form is generated from PARAMS. Every input of the app's panel is there, in
+    the same groups and order, all groups open, labelled as the app labels them ("label
+    (unit)"), with the range and 0.01 step shown, numbers to two decimals, the layout as a
+    choice and the design name as text. Number fields are text fields, so that what is typed
+    reaches the core as typed and the core judges it."""
+    page.goto(site)
+    page.wait_for_selector("#inputs details")
+    expected = [{"group": g, "open": True,
+                 "fields": [_expected_field(p) for p in PARAMS if p.group == g]}
+                for g in GROUPS]
+    assert page.evaluate(FORM) == expected
+
+
+def test_defaults_numbers_match_core(page, site):
+    """FR-28: once the engine is ready, the numbers under the drawing are the app's numbers
+    panel text for the defaults, verbatim: the same labels and values in the same order, one
+    per line. There are no problems, and the drawing is not greyed."""
+    open_ready(page, site)
+    assert page.locator("#numbers").text_content() == core_text(defaults())
+    expect(page.locator("#problems")).to_be_hidden()
+    expect(page.locator("#drawing")).not_to_have_class(re.compile(r"\bstale\b"))
+    expect(page.locator("#view-side svg")).to_be_visible()
+    expect_downloads(page, enabled=True)
+    screenshot(page, "default-frame")
+
+
+def test_typing_updates_numbers_and_drawing(page, site):
+    """FR-27, FR-28: typing 74.50 into Seat tube angle updates the numbers to the core's for
+    those values, and the Side tab shows the core's side view SVG for them, compared element
+    by element (name, attributes rounded to 0.001, text), since browsers re-serialise SVG."""
+    open_ready(page, site)
+    values = {**defaults(), "seat_angle": 74.5}
+    retype(field(page, SEAT_ANGLE), "74.50")
+    wait_text(page, "#numbers", core_text(values))
+    expect(field(page, SEAT_ANGLE)).to_have_value("74.50")
+    assert dom_items(page.locator("#view-side svg")) == svg_items(core_side_svg(values))
+
+
+def test_invalid_shows_app_problems_and_disables_downloads(page, site):
+    """FR-28, FR-5, FR-30: Head tube angle 95 shows the app's problem text in red above the
+    numbers, the last valid drawing stays but greyed (.stale), and PDF, STL and Save are
+    disabled. A valid value again clears all three."""
+    open_ready(page, site)
+    expect_downloads(page, enabled=True)
+    drawing = page.locator("#drawing")
+    side = page.locator("#view-side svg")
+    before = dom_items(side)
+    retype(field(page, HEAD_ANGLE), "95")
+    wait_text(page, "#problems", core_text({**defaults(), "head_angle": 95.0}))
+    expect(page.locator("#problems")).to_be_visible()
+    expect(drawing).to_have_class(re.compile(r"\bstale\b"))
+    expect_downloads(page, enabled=False)
+    assert dom_items(side) == before, "the last valid drawing stays"
+    assert page.locator("#numbers").text_content() == core_text(defaults())
+    screenshot(page, "invalid-input")
+    retype(field(page, HEAD_ANGLE), "72.00")
+    expect(page.locator("#problems")).to_be_hidden()
+    expect(drawing).not_to_have_class(re.compile(r"\bstale\b"))
+    expect_downloads(page, enabled=True)
+
+
+def test_non_number_text(page, site):
+    """FR-27: "abc", an empty field and "73,5" in Seat tube angle each reach the core as typed
+    and show the core's type problem, in the app's words; no JavaScript message. The empty
+    field is not taken as 0."""
+    open_ready(page, site)
+    as_zero = core_text({**defaults(), "seat_angle": 0.0})
+    for text in ("abc", "", "73,5"):
+        expected = core_type_problem({**defaults(), "seat_angle": text})
+        assert "expected a finite number" in expected and expected != as_zero
+        retype(field(page, SEAT_ANGLE), text)
+        expect(field(page, SEAT_ANGLE)).to_have_value(text)
+        wait_text(page, "#problems", expected)
+        expect_downloads(page, enabled=False)
+
+
+def test_non_finite_number_text(page, site):
+    """FR-27: "1e999" looks like a number but is not a finite one, so it reaches the core as
+    the text typed, and the core's type problem shows (JSON has no infinity)."""
+    open_ready(page, site)
+    expected = core_type_problem({**defaults(), "seat_angle": "1e999"})
+    assert "expected a finite number, got '1e999'" in expected
+    retype(field(page, SEAT_ANGLE), "1e999")
+    wait_text(page, "#problems", expected)
+    expect_downloads(page, enabled=False)
+
+
+# The bridge, slowed: each update takes 1 s more, far longer than the gap between typed
+# values, so updates queue in the worker (where a waiting one is superseded) while one runs.
+SLOW_UPDATE = """    import time as _t
+    _t.sleep(1.0)
+"""
+# Records each update the page applies: the id it shows and the numbers text.
+RECORD_UPDATES = """() => {
+  window.__applied = [];
+  const drawing = document.getElementById('drawing');
+  new MutationObserver(() => window.__applied.push(
+    [Number(drawing.dataset.updateId), document.getElementById('numbers').textContent]))
+    .observe(drawing, {attributes: true, attributeFilter: ['data-update-id']});
+}"""
+
+
+def test_rapid_typing_last_wins(page, site):
+    """FR-28: the drawing and numbers follow the newest values; an older or superseded reply
+    is never shown. Five values typed in quick succession while updates are on their way
+    (each update slowed by 1 s). The numbers end at the last value's, the update ids the
+    page applies only increase, each applied text is one of the typed values', and for 1 s
+    afterwards no older result replaces the last."""
+    serve_bridge(page, SLOW_UPDATE)
+    open_ready(page, site)
+    page.evaluate(RECORD_UPDATES)
+    typed = ["74.10", "74.20", "74.30", "74.40", "74.50"]
+    texts = [core_text({**defaults(), "seat_angle": float(t)}) for t in typed]
+    assert len(set(texts)) == len(texts)
+    seat = field(page, SEAT_ANGLE)
+    for text in typed:
+        retype(seat, text)
+        page.wait_for_timeout(200)  # past the 150 ms debounce: each value is sent
+    wait_text(page, "#numbers", texts[-1])
+    page.wait_for_timeout(1000)
+    applied = page.evaluate("window.__applied")
+    ids = [i for i, _ in applied]
+    assert ids == sorted(set(ids)), f"ids not increasing: {ids}"
+    assert all(text in texts for _, text in applied)
+    assert applied[-1][1] == texts[-1]
+    assert len(applied) < len(typed), "some updates were superseded, not shown"
+    assert page.locator("#numbers").text_content() == texts[-1]
+
+
+def test_both_layouts(page, site):
+    """FR-27, FR-28: choosing Hellenic in Layout changes the numbers to the core's Hellenic
+    numbers; Diamond brings the diamond numbers back."""
+    open_ready(page, site)
+    hellenic = core_text({**defaults(), "layout": "hellenic"})
+    assert hellenic != core_text(defaults())
+    layout = field(page, "Layout")
+    layout.select_option(label="Hellenic")
+    wait_text(page, "#numbers", hellenic)
+    layout.select_option(label="Diamond")
+    wait_text(page, "#numbers", core_text(defaults()))
+
+
+def test_rear_tab(page, site):
+    """FR-28: the Rear tab shows the core's rear views SVG: its data-tag groups (one per rear
+    view) and every element, compared as in the Side test."""
+    open_ready(page, site)
+    page.get_by_role("tab", name="Rear").click()
+    expect(page.get_by_role("tab", name="Rear")).to_have_attribute("aria-selected", "true")
+    rear = page.locator("#view-rear svg")
+    expect(rear).to_be_visible()
+    expect(page.locator("#view-side")).to_be_hidden()
+    expected = core_rear_svg(defaults())
+    tags = [e.get("data-tag") for e in ET.fromstring(expected).iter() if e.get("data-tag")]
+    assert tags and rear.evaluate(
+        "(s) => [...s.querySelectorAll('[data-tag]')].map((g) => g.dataset.tag)") == tags
+    assert dom_items(rear) == svg_items(expected)
+    screenshot(page, "rear-tab")
+
+
+VIEWBOX = "(s) => s.getAttribute('viewBox')"
+TO_USER = """(s, [x, y]) => {
+  const p = new DOMPoint(x, y).matrixTransform(s.getScreenCTM().inverse());
+  return [p.x, p.y];
+}"""
+
+
+def _box(text: str) -> list[float]:
+    return [float(v) for v in text.split()]
+
+
+def test_zoom_pan_fit(page, site):
+    """FR-28: the views zoom and pan. The wheel zooms about the pointer (the drawing point
+    under it stays put), dragging moves the drawing with the pointer, and Fit restores the
+    whole view."""
+    open_ready(page, site)
+    svg = page.locator("#view-side svg")
+    fit = svg.evaluate(VIEWBOX)
+    area = svg.bounding_box()
+    x, y = area["x"] + area["width"] * 0.3, area["y"] + area["height"] * 0.6
+    under = svg.evaluate(TO_USER, [x, y])
+    page.mouse.move(x, y)
+    page.mouse.wheel(0, -300)
+    expect(svg).not_to_have_attribute("viewBox", fit)
+    zoomed = _box(svg.evaluate(VIEWBOX))
+    assert zoomed[2] < _box(fit)[2] and zoomed[3] < _box(fit)[3]
+    assert svg.evaluate(TO_USER, [x, y]) == pytest.approx(under, abs=0.5)
+
+    page.mouse.down()
+    page.mouse.move(x + 120, y + 40, steps=5)
+    page.mouse.up()
+    assert svg.evaluate(TO_USER, [x + 120, y + 40]) == pytest.approx(under, abs=0.5)
+    assert _box(svg.evaluate(VIEWBOX))[2:] == pytest.approx(zoomed[2:])
+
+    page.get_by_role("button", name="Fit").click()
+    expect(svg).to_have_attribute("viewBox", fit)
+
+
+# A test double for the Side view's screen matrix: the browser's answer for a view that is not
+# rendered (null), or a fault (it throws once, then the real method answers again, so a later
+# relabel, as when the error box changes the pane's size, does not throw a second time).
+NO_SCREEN = "(s) => { s.getScreenCTM = () => null; }"
+CTM_FAULT = """(s) => {
+  s.getScreenCTM = () => {
+    delete s.getScreenCTM;
+    throw new Error('a fault planted by the test');
+  };
+}"""
+
+
+def test_zoom_and_pan_need_a_rendered_view(page, site):
+    """FR-28, FR-32: a view with no screen matrix (the browser's answer while it is not
+    rendered) is neither zoomed nor panned, and that is no error: the wheel and a drag leave
+    its viewBox as it was, and no "Internal error" or console error appears."""
+    open_ready(page, site)
+    svg = page.locator("#view-side svg")
+    fit = svg.evaluate(VIEWBOX)
+    area = svg.bounding_box()
+    x, y = area["x"] + area["width"] / 2, area["y"] + area["height"] / 2
+    svg.evaluate(NO_SCREEN)
+    page.mouse.move(x, y)
+    page.mouse.wheel(0, -300)
+    page.mouse.down()
+    page.mouse.move(x + 120, y + 40, steps=5)
+    page.mouse.up()
+    page.wait_for_timeout(500)
+    assert svg.evaluate(VIEWBOX) == fit
+    expect(page.locator("#internal-error")).to_be_hidden()
+
+
+def expect_page_error(page, console, detail: str) -> None:
+    """ "Internal error" shows with `detail` under Details, and the frame's state is as it
+    was: valid, not greyed, the downloads enabled. The error is in the console too, with its
+    stack, as the page logs it."""
+    error = page.locator("#internal-error")
+    expect(error).to_be_visible()
+    expect(error).to_contain_text("Internal error")
+    error.get_by_text("Details").click()
+    expect(page.locator("#internal-error-detail")).to_contain_text(detail)
+    expect(page.locator("#drawing")).not_to_have_class(re.compile(r"\bstale\b"))
+    expect_downloads(page, enabled=True)
+    logged = [text for text, _ in console.errors if detail in text]
+    assert len(logged) == 1 and "\n" in logged[0], console.errors  # the message, then the stack
+
+
+def test_error_in_event_handler_shown(page, site, console):
+    """FR-32: an error no handler catches, here thrown while the wheel zooms the Side view,
+    is never only in the console: it shows as "Internal error" with the cause under Details,
+    and leaves the frame's state as it was. It stays in the console as well, for developers
+    and for this suite, which fails on any console error a test did not allow. The next
+    change to the form clears it."""
+    console.allow(r"a fault planted by the test")
+    open_ready(page, site)
+    svg = page.locator("#view-side svg")
+    area = svg.bounding_box()
+    svg.evaluate(CTM_FAULT)
+    page.mouse.move(area["x"] + area["width"] / 2, area["y"] + area["height"] / 2)
+    page.mouse.wheel(0, -300)
+    expect_page_error(page, console, "Error: a fault planted by the test")
+    retype(field(page, SEAT_ANGLE), "74.50")
+    expect(page.locator("#internal-error")).to_be_hidden()
+    wait_text(page, "#numbers", core_text({**defaults(), "seat_angle": 74.5}))
+
+
+def test_unhandled_rejection_shown(page, site, console):
+    """FR-32: a promise rejection no handler catches is never only in the console: it shows
+    as "Internal error" with the cause under Details, and leaves the frame's state as it
+    was. It stays in the console as well."""
+    console.allow(r"a rejection planted by the test")
+    open_ready(page, site)
+    page.evaluate("() => { Promise.reject(new Error('a rejection planted by the test')); }")
+    expect_page_error(page, console, "Error: a rejection planted by the test")
+
+
+# Each line's look on screen: its attributes (mm) and what the browser computes from them.
+LINE_LOOK = """([svg, outlineMm]) => [svg.querySelector(`[stroke-width="${outlineMm}"]`),
+                                  svg.querySelector('[stroke-dasharray]')].map((e) => {
+  const style = getComputedStyle(e);
+  return {width: e.getAttribute('stroke-width'), dashes: e.getAttribute('stroke-dasharray'),
+          shownWidth: style.strokeWidth, shownDashes: style.strokeDasharray,
+          effect: style.vectorEffect};
+})"""
+
+
+def _px(text: str) -> list[float]:
+    return [float(v) for v in re.findall(r"[-\d.]+", text)]
+
+
+def test_line_weights(page, site):
+    """FR-28 (with FR-21's line widths): on screen each line is 4 px per mm of its PDF width,
+    and the centre line's dashes are scaled alike, with non-scaling strokes, so they stay the
+    same when zoomed. The SVG itself keeps the PDF's mm values."""
+    open_ready(page, site)
+    svg = page.locator("#view-side svg")
+    outline_mm, centre = _num(WIDTHS_MM["outline"]), DASHES_MM["centre"]
+
+    def check_look():
+        outline, centre_line = page.evaluate(LINE_LOOK, [svg.element_handle(), outline_mm])
+        assert outline["width"] == outline_mm
+        assert outline["effect"] == centre_line["effect"] == "non-scaling-stroke"
+        assert _px(outline["shownWidth"]) == pytest.approx([WIDTHS_MM["outline"] * 4])
+        assert centre_line["dashes"] == " ".join(_num(d) for d in centre)
+        assert _px(centre_line["shownDashes"]) == pytest.approx([d * 4 for d in centre])
+        assert _px(centre_line["shownWidth"]) == pytest.approx([WIDTHS_MM["centre"] * 4])
+
+    check_look()
+    fit = svg.evaluate(VIEWBOX)
+    area = svg.bounding_box()
+    page.mouse.move(area["x"] + area["width"] / 2, area["y"] + area["height"] / 2)
+    page.mouse.wheel(0, -600)
+    expect(svg).not_to_have_attribute("viewBox", fit)
+    check_look()
+
+
+def test_form_usable_before_ready(page, site):
+    """FR-32: the form is usable at once. With the engine's data held back for 5 s, the inputs
+    exist and take real typing while the pane says "Loading the engine…" (the engine, not
+    only the 3D view, since the drawings, numbers and files all need it); once the engine is
+    ready, the numbers are the core's for what was typed."""
+    held = []
+    page.route(DATA, lambda route: held.append((time.monotonic(), route)))
+    page.goto(site)
+    seat = field(page, SEAT_ANGLE)
+    retype(seat, "74.50")
+    expect(seat).to_have_value("74.50")
+    expect(page.locator("body")).to_have_attribute("data-engine", "loading")
+    expect(page.get_by_text(LOADING, exact=True)).to_be_visible()
+    deadline = time.monotonic() + 30
+    while not held and time.monotonic() < deadline:
+        page.wait_for_timeout(50)
+    assert held, "the engine never asked for its data"
+    since, route = held[0]
+    page.wait_for_timeout(max(0.0, 5 - (time.monotonic() - since)) * 1000)
+    expect(page.locator("body")).to_have_attribute("data-engine", "loading")
+    for _, r in held:
+        r.continue_()
+    page.unroute(DATA)
+    wait_ready(page)
+    wait_text(page, "#numbers", core_text({**defaults(), "seat_angle": 74.5}))
+
+
+# The bridge with three faults, by design name: "boom" raises inside the bridge (`call` answers
+# with the traceback); "malformed" answers an update without its problems and drawings;
+# "crash" aborts the engine itself, as a fatal engine error would.
+FAULTS = """    if req["values"].get("design_name") == "boom":
+        raise RuntimeError("a fault planted by the test")
+    if req["values"].get("design_name") == "malformed":
+        return {"ok": True, "numbers_text": "a reply without problems"}
+    if req["values"].get("design_name") == "crash":
+        import os as _os
+        _os.abort()
+"""
+
+
+def expect_internal_error(page, detail: str) -> None:
+    """ "Internal error" shows, its Details toggle holds `detail`, the drawing is greyed and the
+    downloads are disabled."""
+    error = page.locator("#internal-error")
+    expect(error).to_be_visible()
+    expect(error).to_contain_text("Internal error")
+    error.get_by_text("Details").click()
+    expect(page.locator("#internal-error-detail")).to_contain_text(detail)
+    expect(page.locator("#drawing")).to_have_class(re.compile(r"\bstale\b"))
+    expect_downloads(page, enabled=False)
+
+
+@pytest.mark.parametrize("name, detail", [
+    ("boom", "RuntimeError: a fault planted by the test"),
+    ("malformed", "The engine's update reply is malformed"),
+], ids=["bridge-traceback", "malformed-reply"])
+def test_internal_error_shown(page, site, name, detail):
+    """FR-32: errors are never swallowed. A traceback from the bridge, and an update reply the
+    page cannot show (here one without its problems and drawings), each show as "Internal
+    error" with a Details toggle holding the cause; the drawing is greyed and the downloads
+    are disabled. The next good update clears it."""
+    serve_bridge(page, FAULTS)
+    open_ready(page, site)
+    error = page.locator("#internal-error")
+    expect(error).to_be_hidden()
+    design_name = field(page, "Design name")
+    retype(design_name, name)
+    expect_internal_error(page, detail)
+    retype(design_name, "fine")
+    expect(error).to_be_hidden()
+    expect(page.locator("#drawing")).not_to_have_class(re.compile(r"\bstale\b"))
+    expect_downloads(page, enabled=True)
+
+
+# The worker, changed to answer every request twice: the second time for request -1, which
+# the page never made.
+WORKER = "**/worker.js"
+REPLY = "  post({type: 'reply', reply});\n}"
+TWICE = "  post({type: 'reply', reply});\n  post({type: 'reply', reply: {...reply, id: -1}});\n}"
+
+
+def _worker_answering_twice(route):
+    response = route.fetch()
+    text = response.text()
+    if text.count(REPLY) != 1:
+        route.fulfill(status=500, body="test: the worker's reply line was not found")
+        return
+    route.fulfill(response=response, body=text.replace(REPLY, TWICE))
+
+
+def test_unasked_reply_shows_internal_error(page, site):
+    """FR-32: errors are never swallowed. A message from the engine the page cannot handle
+    (a reply to a request it never made) shows as "Internal error" with the cause under
+    Details, not only in the console."""
+    page.route(WORKER, _worker_answering_twice)
+    page.goto(site)
+    wait_ready(page)
+    expect_internal_error(page, "The engine answered request -1, which is not waiting.")
+
+
+def test_engine_crash_after_ready(page, site):
+    """FR-32: the engine stopping after it was ready says "The engine stopped unexpectedly",
+    not "could not load", with Retry. The update it was running counts as failed: the page is
+    not left busy, and the downloads are disabled. Values typed meanwhile are sent as soon as
+    the engine is ready again after Retry."""
+    serve_bridge(page, FAULTS)
+    open_ready(page, site)
+    retype(field(page, "Design name"), "crash")
+    expect(page.locator("body")).to_have_attribute("data-engine", "failed", timeout=60_000)
+    expect(page.get_by_text(CRASHED)).to_be_visible()
+    expect(page.get_by_text(LOAD_FAILED)).to_be_hidden()
+    expect(page.get_by_role("button", name="Retry")).to_be_visible()
+    expect(page.locator("#engine-error")).to_contain_text("The engine stopped")
+    expect(page.locator("#drawing")).not_to_have_attribute("aria-busy", "true")
+    expect_downloads(page, enabled=False)
+    screenshot(page, "engine-crashed")
+    retype(field(page, SEAT_ANGLE), "74.50")
+    page.unroute(BRIDGE)
+    page.get_by_role("button", name="Retry").click()
+    wait_ready(page)
+    wait_text(page, "#numbers", core_text({**defaults(), "seat_angle": 74.5}))
+    expect(page.get_by_text(CRASHED)).to_be_hidden()
+    expect_downloads(page, enabled=True)

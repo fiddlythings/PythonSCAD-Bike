@@ -1,0 +1,206 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""The web bridge: FR-28 (live numbers and drawings), FR-30 (downloads and loading),
+FR-32 (internal errors reported, never raised)."""
+
+import json
+
+import pytest
+
+from scadbike.cli import design_from_text
+from scadbike.design_io import FORMAT_VERSION, to_json
+from scadbike.drawing.sheet import make_pdf
+from scadbike.drawing.rear import rear_views
+from scadbike.drawing.side import side_view
+from scadbike.drawing.svg import combine_views, view_svg
+from scadbike.params import defaults
+from scadbike.validate import Problem, check, safe_name
+from scadbike.numbers import INVALID_HEADING, numbers_text
+from scadbike_web.bridge import SCREEN_MARGIN, call
+from test_cli import EVERY_FAULT, HUGE
+
+
+def run(tmp_path, **req):
+    call(json.dumps({"id": 7, **req}), str(tmp_path))
+    return json.loads((tmp_path / "reply.json").read_text())
+
+
+def test_numbers_text_is_the_apps():
+    """FR-28: the page's numbers text and the app's numbers dock come from one function."""
+    from scadbike_app import dock
+    assert dock.numbers_text is numbers_text
+    assert dock.INVALID_HEADING is INVALID_HEADING
+
+
+def test_update_defaults_matches_dock(tmp_path):
+    """FR-28: numbers are the app's text exactly; the side drawing is the core's."""
+    v = defaults()
+    frame, problems = check(v)
+    reply = run(tmp_path, op="update", values=v)
+    assert reply["id"] == 7 and reply["ok"] is True
+    assert reply["numbers_text"] == numbers_text(frame, problems)
+    assert reply["problems"] == []
+    assert reply["side_svg"] == view_svg(side_view(frame, bb_shell_od=v["bb_shell_od"]),
+                                         margin=SCREEN_MARGIN)
+    assert reply["rear_svg"] == view_svg(combine_views(rear_views(
+        frame, rear_old=v["rear_old"], dropout_thickness=v["dropout_thickness"],
+        bb_shell_od=v["bb_shell_od"], bb_shell_width=v["bb_shell_width"])),
+        margin=SCREEN_MARGIN)
+
+
+def test_screen_margin(tmp_path):
+    """FR-28: the page's drawings have a 25 mm margin around the drawing (the PDF's margins
+    are separate): each viewBox is its view's bounding box grown by 25 mm on every side."""
+    import xml.etree.ElementTree as ET
+    assert SCREEN_MARGIN == 25.0
+    v = defaults()
+    frame, _ = check(v)
+    reply = run(tmp_path, op="update", values=v)
+    views = {"side_svg": side_view(frame, bb_shell_od=v["bb_shell_od"]),
+             "rear_svg": combine_views(rear_views(
+                 frame, rear_old=v["rear_old"], dropout_thickness=v["dropout_thickness"],
+                 bb_shell_od=v["bb_shell_od"], bb_shell_width=v["bb_shell_width"]))}
+    for key, view in views.items():
+        xmin, ymin, xmax, ymax = view.bbox()
+        box = [float(n) for n in ET.fromstring(reply[key]).get("viewBox").split()]
+        assert box == pytest.approx([xmin - 25, -(ymax + 25), xmax - xmin + 50,
+                                     ymax - ymin + 50], abs=1e-4), key
+
+
+def test_update_rear_uses_the_values_given(tmp_path):
+    """FR-28: rear drawing arguments come from the values, not the defaults."""
+    v = {**defaults(), "rear_old": 142, "dropout_thickness": 8, "bb_shell_width": 73,
+         "seat_stay_offset": 40,
+         "cs_spacing_dropout": 150, "ss_spacing_dropout": 148, "cs_spacing_bb": 52,
+         "ss_spacing_top": 32}
+    frame, problems = check(v)
+    assert not problems
+    reply = run(tmp_path, op="update", values=v)
+    assert reply["rear_svg"] == view_svg(combine_views(rear_views(
+        frame, rear_old=142, dropout_thickness=8, bb_shell_od=v["bb_shell_od"],
+        bb_shell_width=73)), margin=SCREEN_MARGIN)
+    assert reply["rear_svg"] != run(tmp_path, op="update", values=defaults())["rear_svg"]
+
+
+def test_update_invalid(tmp_path):
+    """FR-28, FR-5: a range fault is reported in the app's wording; no drawings."""
+    v = {**defaults(), "head_angle": 95}
+    reply = run(tmp_path, op="update", values=v)
+    assert reply["problems"] == [p.message for p in check(v)[1]] != []
+    assert reply["numbers_text"] == numbers_text(None, check(v)[1])
+    assert reply["numbers_text"].startswith(INVALID_HEADING)
+    assert reply["side_svg"] is None and reply["rear_svg"] is None
+
+
+def test_update_raw_text_number(tmp_path):
+    """FR-28: text sent for a number field gets design_from_text's type problem."""
+    v = {**defaults(), "seat_angle": "abc"}
+    expected = design_from_text(json.dumps({"format_version": FORMAT_VERSION, "values": v}))[2]
+    assert expected and "seat_angle" in expected[0]
+    reply = run(tmp_path, op="update", values=v)
+    assert reply["problems"] == expected and reply["side_svg"] is None
+
+
+def test_update_decimal_only_fault(tmp_path):
+    """FR-28, FR-15b: a three-decimal value alone is reported, in the update reply."""
+    v = {**defaults(), "seat_angle": 73.125}
+    expected = design_from_text(json.dumps({"format_version": FORMAT_VERSION, "values": v}))[2]
+    assert len(expected) == 1 and "more than two decimals" in expected[0]
+    reply = run(tmp_path, op="update", values=v)
+    assert reply["problems"] == expected
+    assert reply["numbers_text"] == numbers_text(None, [Problem((), m) for m in expected])
+    assert reply["side_svg"] is None and reply["rear_svg"] is None
+
+
+def test_update_every_fault(tmp_path):
+    """FR-28, FR-5, FR-15b: range, cross-field and decimal problems come together."""
+    reply = run(tmp_path, op="update", values={**defaults(), **EVERY_FAULT})
+    assert len(reply["problems"]) == 3
+
+
+def test_pdf_identical(tmp_path):
+    """FR-30: the PDF is byte-identical to the core's, named after the design."""
+    v = defaults()
+    reply = run(tmp_path, op="pdf", values=v, today="2026-12-01")
+    assert reply == {"id": 7, "ok": True, "file": safe_name("Untitled") + ".pdf"}
+    assert (tmp_path / reply["file"]).read_bytes() == make_pdf(check(v)[0], v, "2026-12-01")
+
+
+def test_pdf_invalid(tmp_path):
+    """FR-30, FR-5: invalid values write no file and list the problems."""
+    reply = run(tmp_path, op="pdf", values={**defaults(), "head_angle": 95}, today="2026-12-01")
+    assert reply["ok"] is False and reply["problems"]
+    assert [p.name for p in tmp_path.iterdir()] == ["reply.json"]
+
+
+def test_pdf_page_too_large_is_a_problem(tmp_path):
+    """FR-16, FR-21: a valid design whose page would exceed 5000 mm is a problem with the
+    design, not an internal error: the reply lists it in the command line's own words (its
+    "- " line without the dash) and no file is written."""
+    reply = run(tmp_path, op="pdf", values=HUGE, today="2026-12-01")
+    assert reply == {"id": 7, "ok": False, "problems": [
+        "PDF not built (PageTooLarge: page would be 5634 x 1901 mm; the limit is "
+        "5000 mm per side)"]}
+    assert [p.name for p in tmp_path.iterdir()] == ["reply.json"]
+
+
+def test_save_identical(tmp_path):
+    """FR-30: the saved file is exactly to_json(values)."""
+    v = defaults()
+    reply = run(tmp_path, op="save", values=v)
+    assert reply["file"] == safe_name(v["design_name"]) + ".scadbike.json"
+    assert (tmp_path / reply["file"]).read_text() == to_json(v)
+
+
+def test_save_int_value_as_javascript_sends_it(tmp_path):
+    """FR-30: the page's JSON has no 73.0, only 73. Saving seat_angle 73 writes exactly the
+    bytes of to_json with 73.0, as the command line does."""
+    reply = run(tmp_path, op="save", values={**defaults(), "seat_angle": 73})
+    expected = to_json({**defaults(), "seat_angle": 73.0}).encode("utf-8")
+    assert (tmp_path / reply["file"]).read_bytes() == expected
+
+
+def test_load_roundtrip_and_refusals(tmp_path):
+    """FR-30, FR-15b: a saved design loads; bad text is refused with problems."""
+    v = defaults()
+    assert run(tmp_path, op="load", text=to_json(v)) == {"id": 7, "ok": True, "values": v}
+    three = to_json({**v, "fork_rake": 45.0}).replace("45.0", "45.125")
+    reply = run(tmp_path, op="load", text=three)
+    assert reply["ok"] is False and any("more than two decimals" in p for p in reply["problems"])
+    for text in ["not json", "{}", '{"fileFormatVersion":"1","parameterSets":{}}', ""]:
+        reply = run(tmp_path, op="load", text=text)
+        assert reply["ok"] is False and reply["problems"] and "error" not in reply, text
+
+
+@pytest.mark.pythonscad
+def test_stl(tmp_path):
+    """FR-30: the STL passes the same check the command line applies."""
+    from scadbike_3d.stl import check_stl
+    reply = run(tmp_path, op="stl", values=defaults())
+    assert reply["file"] == "Untitled.stl"
+    check_stl(tmp_path / reply["file"])
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["Untitled.stl", "reply.json"]
+
+
+def test_exception_is_reported(tmp_path):
+    """FR-32: an unknown op or bad JSON is an error reply; call does not raise."""
+    reply = run(tmp_path, op="nope")
+    assert reply["ok"] is False and reply["id"] == 7 and "KeyError" in reply["error"]
+    call("not json", str(tmp_path / "new"))
+    assert json.loads((tmp_path / "new" / "reply.json").read_text())["ok"] is False
+
+
+def test_request_without_values_or_id(tmp_path):
+    """FR-32: a request without values gives an error reply, no exception. A request
+    without an id is answered with id null: a valid update succeeds, and an unknown op is an
+    error reply."""
+    reply = run(tmp_path, op="update")
+    assert reply["ok"] is False and reply["id"] == 7 and "KeyError" in reply["error"]
+    call(json.dumps({"op": "update", "values": defaults()}), str(tmp_path))
+    reply = json.loads((tmp_path / "reply.json").read_text())
+    assert reply["id"] is None and reply["ok"] is True
+    call(json.dumps({"op": "nope"}), str(tmp_path))
+    reply = json.loads((tmp_path / "reply.json").read_text())
+    assert reply["id"] is None and reply["ok"] is False and reply["error"]
+

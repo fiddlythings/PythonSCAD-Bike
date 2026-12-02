@@ -1,4 +1,7 @@
-"""Dropout plates, one definition for page 2 and the 3D model (PRD FR-11).
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""Dropout plates, one definition for page 3 and the 3D model (PRD FR-11).
 
 One plate per side at each axle, centred on the axle in x and z, `dropout_thickness`
 thick along y. The plates' inner faces sit at y = +-O.L.D./2 (`rear_old` at the rear,

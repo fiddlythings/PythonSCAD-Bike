@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 """Full render (F6) detection and outputs in the app (FR-12, FR-12a, FR-15c, FR-16).
 
 Nothing visible to design code tells F5 from F6, but `export()` writes a file only in F6
@@ -80,7 +83,7 @@ def write_outputs(frame: Frame, values: dict, folder: Path, date: str,
                                      lambda: design_io.to_json(values).encode("utf-8")),
              design_io.check_design),
             (pdf, build_output("PDF", lambda: make_pdf(frame, values, date)),
-             lambda p: check_pdf(p, 2)),
+             lambda p: check_pdf(p, 3)),
             (stl, build_output("STL", lambda: _stl_bytes(frame, values, folder)), check_stl),
         )
     except BuildError as err:

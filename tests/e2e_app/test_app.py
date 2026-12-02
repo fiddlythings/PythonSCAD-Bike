@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 """App end to end (PRD 7 "App, end to end"): the real PythonSCAD AppImage on a
 virtual display, driven by real key and mouse events (harness.py).
 
@@ -198,9 +201,10 @@ def test_both_layouts(out):
 
 def test_render_writes_outputs(out):
     """FR-12, FR-15c, FR-16, FR-17, FR-18, FR-20: F6 writes <name>.scadbike.json,
-    <name>.pdf and <name>.stl in the design folder; the PDF passes check_pdf (2 pages)
-    and carries the required labels and title block on its pages; the STL passes
-    check_stl; the JSON equals the panel values."""
+    <name>.pdf and <name>.stl in the design folder; the PDF passes check_pdf (3 pages),
+    carries the required labels on the overview and the 1:1 side elevation, the overview's
+    heading, the title block on every page and the print note on the 1:1 pages only; the
+    STL passes check_stl; the JSON equals the panel values."""
     values = dict(defaults(), design_name="E2E render", top_tube_length=560.5)
     with session(out) as app:
         app.set_text("design_name", values["design_name"])
@@ -210,25 +214,29 @@ def test_render_writes_outputs(out):
     json_path, pdf, stl = output_paths(app.folder, values["design_name"])
     assert mode_lines(lines) == [write_lines([json_path, pdf, stl])]
     assert outputs(app.folder) == sorted(p.name for p in (json_path, pdf, stl))
-    check_pdf(pdf, 2)
+    check_pdf(pdf, 3)
     check_stl(stl)
     assert same_design(design_io.load(json_path), values)
     frame, _ = check(values)
     n, v = frame.numbers, values
-    page1 = pdf_tools.text(pdf, page=1)
-    for text in (f"STA {v['seat_angle']:.1f}°", f"HTA {v['head_angle']:.1f}°",
-                 f"ST {v['seat_tube_length']:.1f}", "TT 560.5",
-                 f"HT {v['head_tube_length']:.1f}", f"CS {v['chainstay_length']:.1f}",
-                 f"BB drop {v['bb_drop']:.1f}", f"Fork {v['fork_length']:.1f}",
-                 f"Rake {v['fork_rake']:.1f}", f"Stack {n['stack']:.1f}",
-                 f"Reach {n['reach']:.1f}", f"WB {n['wheelbase']:.1f}"):
-        assert text in page1, text
+    streams = pdf_tools.content_streams(pdf.read_bytes())
+    for page in (1, 2):  # the overview and the 1:1 side elevation
+        runs = [t for _, t, _, _, _ in pdf_tools.text_runs(streams[page - 1])]
+        for text in (f"{v['seat_angle']:.1f}°", f"{v['head_angle']:.1f}°",
+                     f"{v['seat_tube_length']:.1f}mm", "560.5mm",
+                     f"{v['head_tube_length']:.1f}mm", f"{v['chainstay_length']:.1f}mm",
+                     f"{v['bb_drop']:.1f}mm", f"{v['fork_length']:.1f}mm",
+                     f"{v['fork_rake']:.1f}mm", f"Stack {n['stack']:.1f}mm",
+                     f"Reach {n['reach']:.1f}mm", f"WB {n['wheelbase']:.1f}mm"):
+            assert text in runs, (page, text)
+    assert any(t.startswith("Overview - not to scale (1:")
+               for _, t, _, _, _ in pdf_tools.text_runs(streams[0]))
     today = datetime.date.today().isoformat()
-    for page in (1, 2):
+    for page in (1, 2, 3):
         text = pdf_tools.text(pdf, page=page)
-        for s in ("E2E render", f"Date: {today}", "Layout: diamond",
-                  "Print at 100 % / actual size", "Chainstay tube, true 3D"):
+        for s in ("E2E render", f"Date: {today}", "Layout: diamond", "Chainstay tube, true 3D"):
             assert s in text, (page, s)
+        assert ("Print at 100 % / actual size" in text) == (page != 1), page
 
 
 def test_invalid_writes_nothing(out):

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 """PythonSCAD solids of a solved frame and the checked STL export (FR-8 to FR-12, FR-16).
 
 The only module that imports pythonscad. Axes as PRD 5.1: x forward, y the rider's left,

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 """Frame layouts: where the seat stays meet the frame in the mid-plane (PRD 5.4)."""
 
 import math

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 """SCAD-Bike: a bicycle frame design for PythonSCAD.
 
 Open this file in PythonSCAD and trust it once ("Trust Design", or `--trust-python`).

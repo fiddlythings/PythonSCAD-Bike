@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 """PDF writer and page layout tests (FR-17, FR-20, FR-21, FR-22, FR-23).
 
 Sizes, text and rendering are checked with Poppler (tests/pdf_tools.py), not our code.
@@ -251,6 +254,25 @@ def test_latin1_anchor_matches_reader(tmp_path):
     assert mid == pytest.approx(end, abs=0.05)
 
 
+def test_winansi_glyphs_survive_and_match_reader(tmp_path):
+    """FR-20, FR-17: WinAnsi's glyphs beyond Latin-1 (the euro, typographic quotes and
+    dashes, and "…", which marks a shortened design name) reach the reader as written, and
+    our widths for them agree with Poppler's: a centred run of them centres correctly."""
+    from scadbike.drawing.primitives import text_width
+    assert text_width("…", size=10) == pytest.approx(10.0)  # 1000/1000 em in the AFM
+    word = "€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ"
+    items = [Text((500, 100), word, anchor="middle"),
+             Text((500, 50), "Wheelbase", anchor="end")]
+    page = layout_page([View("v", items)], _title("Name…"))
+    path = _write(tmp_path, [page])
+    assert "Name…" in pdf_tools.text(path)
+    boxes = {w: (x0, x1) for w, x0, _, x1, _ in pdf_tools.word_boxes(path)}
+    assert word in boxes
+    mid = sum(boxes[word]) / 2 / PT
+    end = boxes["Wheelbase"][1] / PT
+    assert mid == pytest.approx(end, abs=0.05)
+
+
 def test_arc_and_circle_segments(tmp_path):
     """FR-22: arcs/circles are polylines of <= 1 degree segments on the true radius,
     whose chords stray less than 0.01 mm from the curve."""
@@ -277,6 +299,48 @@ def test_arc_and_circle_segments(tmp_path):
     assert len(curves[1]) - 1 >= 90
 
 
+def test_turned_text_in_the_stream():
+    """FR-18, FR-21: turned text is written as an upright rotation (text matrix Tm) from the
+    start of its baseline, which the test reader reads back: at 90 degrees and anchored at
+    its middle, it starts half its width below its anchor, at the view's bottom."""
+    page = layout_page([View("v", [Text((0, 0), "540.0mm", anchor="middle", angle_deg=90)])],
+                       _title())
+    stream = pdf_tools.content_streams(render_pdf([page]))[0]
+    [run] = [r for r in pdf_tools.text_runs(stream) if r[1] == "540.0mm"]
+    _, _, size, (x, y), angle = run
+    assert (size, angle) == (pytest.approx(3.5, abs=1e-4), pytest.approx(90, abs=1e-6))
+    # The view's box is 3.5 mm left (the glyphs' top) and 0.875 mm right of the baseline.
+    assert x == pytest.approx(MARGIN + 3.5, abs=1e-4)
+    assert y == pytest.approx(MARGIN + TITLE_HEIGHT, abs=1e-4)  # the run starts at the bottom
+
+
+@pytest.mark.parametrize("matrix, ok", [
+    ("0.866 0.5 -0.5 0.866", True),  # 30 degrees
+    ("1 0 0 -1", False),  # mirrored: upside-down glyphs
+    ("1 0 0.5 1", False),  # sheared
+    ("2 0 0 2", False),  # scaled
+], ids=["rotation", "mirror", "shear", "scale"])
+def test_text_reader_accepts_only_rotations(matrix, ok):
+    """FR-18: the test reader takes a text matrix only if it is a pure rotation (c = -b,
+    d = a, a^2 + b^2 = 1), so a mirrored, sheared or scaled label fails the tests."""
+    stream = f"BT /F1 9.9213 Tf {matrix} 10 20 Tm (A) Tj ET"
+    if ok:
+        [(_, text, _, _, angle)] = pdf_tools.text_runs(stream)
+        assert (text, angle) == ("A", pytest.approx(30, abs=0.01))
+    else:
+        with pytest.raises(AssertionError, match="not a rotation"):
+            pdf_tools.text_runs(stream)
+
+
+def test_text_reader_takes_whole_strings():
+    """FR-18: a label whose text holds " ET" or escaped parentheses is read whole, and the
+    marked-content tags around it are kept."""
+    stream = r"/DimX BMC BT /F1 9.9213 Tf 1 2 Td (A ET \(B\) Tj ET) Tj ET EMC"
+    [(tags, text, _, (x, y), angle)] = pdf_tools.text_runs(stream)
+    assert (tags, text, angle) == (("DimX",), "A ET (B) Tj ET", 0)
+    assert (x, y) == pytest.approx((1 / PT, 2 / PT))
+
+
 def test_deterministic():
     """FR-21: the same input gives byte-identical output."""
     page = layout_page([_box_view(300, 200), _box_view(100, 100)], _title())
@@ -284,7 +348,8 @@ def test_deterministic():
 
 
 def test_renders():
-    """FR-17/FR-20: two pages render with pdftoppm; PNGs kept for visual inspection."""
+    """FR-20, FR-23: a PDF of several pages from our writer (two 1:1 layout pages here)
+    renders with pdftoppm; PNGs kept for visual inspection."""
     OUT.mkdir(parents=True, exist_ok=True)
     side = View(
         "side",

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 """2D drawing primitives in millimetres, y up (FR-18 to FR-22).
 
 Views are made of these; the page layout moves them and the PDF writer draws them.
@@ -77,14 +80,24 @@ class Arc:
 
 @dataclass(frozen=True)
 class Text:
+    """Text on a baseline through `at`, turned `angle_deg` counter-clockwise from +x.
+
+    `anchor` says which point of the baseline `at` is: its start, middle or end. The angle
+    lies in (-90, 90] degrees, so text always reads left to right or bottom to top (FR-18).
+    """
+
     at: Point
     text: str
     size: float = TEXT_SIZE
     anchor: str = "start"
+    angle_deg: float = 0.0
 
     def __post_init__(self):
         if self.anchor not in ANCHORS:
             raise ValueError(f"anchor {self.anchor!r} is not one of {', '.join(ANCHORS)}")
+        if not -90 < self.angle_deg <= 90:
+            raise ValueError(f"text at {self.angle_deg} degrees is not upright: "
+                             "the angle must lie in (-90, 90]")
 
 
 @dataclass(frozen=True)
@@ -122,32 +135,68 @@ _LATIN1_WIDTHS = (
     556, 556, 556, 556, 556, 556, 889, 500, 556, 556, 556, 556, 278, 278, 278, 278,
     556, 556, 556, 556, 556, 556, 556, 584, 611, 556, 556, 556, 556, 500, 556, 500,
 )  # fmt: skip
+# WinAnsiEncoding's other glyphs, at bytes 0x80..0x9F (Python's cp1252 codec), with
+# their widths from the same AFM: the euro, typographic quotes and dashes, the ellipsis.
+_WINANSI_EXTRA_WIDTHS = {
+    "€": 556, "‚": 222, "ƒ": 556, "„": 333, "…": 1000,
+    "†": 556, "‡": 556, "ˆ": 333, "‰": 1000, "Š": 667,
+    "‹": 333, "Œ": 1000, "Ž": 611, "‘": 222, "’": 222,
+    "“": 333, "”": 333, "•": 350, "–": 556, "—": 1000,
+    "˜": 333, "™": 1000, "š": 500, "›": 333, "œ": 944,
+    "ž": 500, "Ÿ": 667,
+}  # fmt: skip
+ELLIPSIS = "…"  # "…", marks shortened text (FR-17)
 
 
 def pdf_text(text: str) -> str:
     """The text as it will be drawn: anything Helvetica/WinAnsi cannot show becomes '?'.
 
-    Allowed: printable ASCII and Latin-1 U+00A0..U+00FF (identical code points in
-    WinAnsiEncoding). Controls and U+0080..U+009F differ or are invisible, so they go.
+    Allowed: printable ASCII, Latin-1 U+00A0..U+00FF (identical code points in
+    WinAnsiEncoding) and WinAnsi's other glyphs (_WINANSI_EXTRA_WIDTHS). Controls and
+    U+0080..U+009F are invisible or differ, so they go.
     """
     return "".join(
-        c if 0x20 <= ord(c) <= 0x7E or 0xA0 <= ord(c) <= 0xFF else "?" for c in text
+        c if 0x20 <= ord(c) <= 0x7E or 0xA0 <= ord(c) <= 0xFF or c in _WINANSI_EXTRA_WIDTHS
+        else "?" for c in text
     )
+
+
+def _glyph_width(c: str) -> int:
+    if ord(c) <= 0x7E:
+        return _ASCII_WIDTHS[ord(c) - 0x20]
+    if ord(c) <= 0xFF:
+        return _LATIN1_WIDTHS[ord(c) - 0xA0]
+    return _WINANSI_EXTRA_WIDTHS[c]
 
 
 def text_width(text: str, size: float = TEXT_SIZE) -> float:
     """Advance width in mm of `text` drawn in Helvetica at `size` mm."""
-    units = sum(
-        _ASCII_WIDTHS[ord(c) - 0x20] if ord(c) <= 0x7E else _LATIN1_WIDTHS[ord(c) - 0xA0]
-        for c in pdf_text(text)
-    )
-    return units * size / 1000
+    return sum(_glyph_width(c) for c in pdf_text(text)) * size / 1000
 
 
-def text_left(t: Text) -> float:
-    """x of the text's left end, after applying its anchor."""
-    shift = {"start": 0, "middle": 0.5, "end": 1}[t.anchor]
-    return t.at[0] - shift * text_width(t.text, t.size)
+def text_direction(t: Text) -> Point:
+    """Unit vector along the text's baseline, in reading order."""
+    a = math.radians(t.angle_deg)
+    return math.cos(a), math.sin(a)
+
+
+def text_start(t: Text) -> Point:
+    """Where the text's baseline starts, after applying its anchor."""
+    shift = {"start": 0, "middle": 0.5, "end": 1}[t.anchor] * text_width(t.text, t.size)
+    dx, dy = text_direction(t)
+    return t.at[0] - shift * dx, t.at[1] - shift * dy
+
+
+def text_box(t: Text) -> list[Point]:
+    """The text's box, turned with it: along the baseline for its advance width, and from
+    0.25 x size below the baseline to 1 x size above it (Helvetica's descender is ~0.21 em,
+    its ascender ~0.72 em; rounded out)."""
+    (x, y), w = text_start(t), text_width(t.text, t.size)
+    dx, dy = text_direction(t)
+    ux, uy = -dy, dx  # the glyphs' up
+    lo, hi = -0.25 * t.size, t.size
+    return [(x + lo * ux, y + lo * uy), (x + w * dx + lo * ux, y + w * dy + lo * uy),
+            (x + w * dx + hi * ux, y + w * dy + hi * uy), (x + hi * ux, y + hi * uy)]
 
 
 # --- geometry --------------------------------------------------------------------
@@ -179,11 +228,7 @@ def item_points(item) -> list[Point]:
         case Arc():
             return arc_points(item.centre, item.r, item.start_deg, item.end_deg)
         case Text():
-            left = text_left(item)
-            right = left + text_width(item.text, item.size)
-            y = item.at[1]
-            # Helvetica descender ~0.21 em, ascender ~0.72 em; round out to whole em.
-            return [(left, y - 0.25 * item.size), (right, y + item.size)]
+            return text_box(item)
         case Marked():
             return [p for sub in item.items for p in item_points(sub)]
     raise TypeError(f"not a drawing primitive: {item!r}")
@@ -215,6 +260,30 @@ def translate(item, dx: float, dy: float):
             return replace(item, at=mv(item.at))
         case Marked():
             return replace(item, items=[translate(i, dx, dy) for i in item.items])
+    raise TypeError(f"not a drawing primitive: {item!r}")
+
+
+def scale(item, k: float):
+    """A copy of the item scaled by k about the origin: every coordinate, radius and text
+    size times k; styles, arc angles, text anchors and text angles kept. Line weights
+    belong to the style, so they do not change. k = 1/N draws at 1:N (FR-17)."""
+    if not k > 0:
+        raise ValueError(f"scale factor must be positive, got {k}")
+
+    def sc(p: Point) -> Point:
+        return (p[0] * k, p[1] * k)
+
+    match item:
+        case Line():
+            return replace(item, a=sc(item.a), b=sc(item.b))
+        case Polyline():
+            return replace(item, points=[sc(p) for p in item.points])
+        case Circle() | Arc():
+            return replace(item, centre=sc(item.centre), r=item.r * k)
+        case Text():
+            return replace(item, at=sc(item.at), size=item.size * k)
+        case Marked():
+            return replace(item, items=[scale(i, k) for i in item.items])
     raise TypeError(f"not a drawing primitive: {item!r}")
 
 

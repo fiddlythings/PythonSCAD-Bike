@@ -1,8 +1,11 @@
-"""PDF page 2, rear triangle: FR-17, FR-19, FR-20, FR-21, FR-22.
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
 
-Page 2 holds a top-down plan (model x -> x, y -> y) and true-length views of the left
+"""PDF page 3, rear triangle: FR-17, FR-19, FR-20, FR-21, FR-22.
+
+Page 3 holds a top-down plan (model x -> x, y -> y) and true-length views of the left
 chainstay and left seat stay, each drawn in the vertical plane through the stay. Lengths
-and angles are read back from page 2's own content stream (pt -> mm with 72/25.4) and text
+and angles are read back from page 3's own content stream (pt -> mm with 72/25.4) and text
 with Poppler (tests/pdf_tools.py). Expected values come from the hand-worked examples in
 tests/data/reference_frames.py and the design inputs, not from the drawing code.
 """
@@ -21,6 +24,7 @@ from scadbike.outputs import check_pdf
 from scadbike.solve import solve
 from scadbike.validate import check
 from test_side_page import CASES as SIDE_CASES
+from test_side_page import check_breaks, check_dimension_text, dim_labels, label_quads
 
 PT = 72 / 25.4
 TODAY = "2026-12-01"
@@ -59,13 +63,13 @@ for _name, _base, _changes in (
 
 def _render(values, name):
     """Solve, write the sheet to tmp/test-output/<name>.pdf; return (frame, path,
-    page 2's content stream)."""
+    page 3's content stream)."""
     frame = solve(values)
     data = make_pdf(frame, values, TODAY)
     OUT.mkdir(parents=True, exist_ok=True)
     path = OUT / (re.sub(r"[^A-Za-z0-9_-]", "_", name) + ".pdf")
     path.write_bytes(data)
-    return frame, path, pdf_tools.content_streams(data)[1]
+    return frame, path, pdf_tools.content_streams(data)[2]
 
 
 @pytest.fixture(scope="module")
@@ -118,11 +122,11 @@ def _hand_angle(stay):
 # --- FR-17 -------------------------------------------------------------------------------
 
 
-def test_two_pages(hw1):
-    """FR-17: the sheet is one PDF of two pages (pdfinfo and the structural check)."""
+def test_three_pages(hw1):
+    """FR-17: the sheet is one PDF of three pages (pdfinfo and the structural check)."""
     _, path, _ = hw1
-    check_pdf(path, 2)
-    assert len(pdf_tools.page_sizes_pt(path)) == 2
+    check_pdf(path, 3)
+    assert len(pdf_tools.page_sizes_pt(path)) == 3
 
 
 # --- FR-19 true-length views ---------------------------------------------------------------
@@ -145,31 +149,42 @@ def test_true_lengths(hw, fixture, request):
 
 @pytest.mark.parametrize("hw, fixture", [(HW1, "hw1"), (HW2, "hw2")], ids=["HW-1", "HW-2"])
 def test_true_length_angles(hw, fixture, request):
-    """FR-19: the CS true and SS true labels carry the true length and the stay's angle to
-    horizontal, equal to the hand value from its nodes (0.1°); the drawn stay makes that
-    angle with the page horizontal (0.01°)."""
+    """FR-19, FR-18 label text: each true-length view's labels are the stay's true length
+    ("<value>mm") and its angle to horizontal ("<value>°"), equal to the hand values from
+    its nodes (0.1); the drawn stay makes that angle with the page horizontal (0.01°)."""
     _, path, stream = request.getfixturevalue(fixture)
-    text = pdf_tools.text(path, page=2)
+    text = pdf_tools.text(path, page=3)
+    labels = dim_labels(stream)
     cs, ss = _hand_stays(hw)
-    for name, tag, stay, length in (("CS", "CentreChainstayTrue", cs, hw["chainstay_length_3d"]),
-                                    ("SS", "CentreSeatStayTrue", ss, hw["seat_stay_length_3d"])):
+    for name, tag, stay, length in (("Chainstay", "CentreChainstayTrue", cs,
+                                     hw["chainstay_length_3d"]),
+                                    ("SeatStay", "CentreSeatStayTrue", ss,
+                                     hw["seat_stay_length_3d"])):
         angle = _hand_angle(stay)
-        assert f"{name} true {length:.1f}" in text, name
-        assert f"{name} true {angle:.1f}°" in text, name
+        assert labels[f"Dim{name}True"] == f"{length:.1f}mm", name
+        assert labels[f"Dim{name}Angle"] == f"{angle:.1f}°", name
+        assert f"{angle:.1f}°" in text, name  # horizontal: a reader reads it whole
         assert _rise_deg(_centre(stream, tag)) == pytest.approx(angle, abs=0.01), tag
-    assert "CS true 9.5°" in text  # HW-1/2: atan(70 / hypot(414.126, 40.5)) = 9.549°
+    assert labels["DimChainstayAngle"] == "9.5°"  # HW-1/2: atan(70 / hypot(414.126, 40.5))
 
 
 # --- FR-19 plan --------------------------------------------------------------------------
 
 
+PLAN_LABELS_HW1 = {"DimOld": "O.L.D. 123.0mm", "DimCsBb": "48.0mm",
+                   "DimCsDropout": "129.0mm", "DimSsDropout": "129.0mm", "DimSsTop": "28.6mm"}
+
+
 def test_plan_labels(hw1):
-    """FR-19: the plan dimensions O.L.D. and the four stay centre spacings, with HW-1's
-    values (rear_old 123, the HW note in specs/reference-frames.md)."""
-    _, path, _ = hw1
-    text = pdf_tools.text(path, page=2)
-    for label in ("O.L.D. 123.0", "CS @BB 48.0", "CS @dropout 129.0", "SS @dropout 129.0",
-                  "SS @top 28.6"):
+    """FR-19, FR-18 label text: the plan dimensions O.L.D. and the four stay centre
+    spacings, labelled "O.L.D. <value>mm" and "<value>mm", with HW-1's values (rear_old 123,
+    the HW note in specs/reference-frames.md); all vertical, so a reader reads them whole."""
+    _, path, stream = hw1
+    labels = dim_labels(stream)
+    assert {k: v for k, v in labels.items() if k in PLAN_LABELS_HW1} == PLAN_LABELS_HW1
+    assert len(labels) == len(PLAN_LABELS_HW1) + 4  # and the true views' four
+    text = pdf_tools.text(path, page=3)
+    for label in PLAN_LABELS_HW1.values():
         assert label in text, label
 
 
@@ -246,7 +261,7 @@ def test_plates_follow_old_not_stays():
         [(_, _, _, pts)] = _tagged(stream, f"OutlineDropout{side}")
         ys = sorted(abs(y - by) for _, y in pts)
         assert (ys[0], ys[-1]) == pytest.approx((65.0, 75.0), abs=0.01), side
-    assert "O.L.D. 130.0" in pdf_tools.text(path, page=2)
+    assert "O.L.D. 130.0mm" in pdf_tools.text(path, page=3)
 
 
 # --- FR-22 scale over every case ---------------------------------------------------------
@@ -254,7 +269,7 @@ def test_plates_follow_old_not_stays():
 
 @pytest.mark.parametrize("name", list(CASES))
 def test_rear_scale(name):
-    """FR-22: every stay centre line on page 2 is drawn at its model length within
+    """FR-22: every stay centre line on page 3 is drawn at its model length within
     0.01 mm: the plan at its top-down (x, y) projection, the true-length views at the
     3D length (tube_length:chainstay_l, tube_length:seat_stay_l)."""
     frame, _, stream = _render(CASES[name], "rear-" + name)
@@ -271,7 +286,7 @@ def test_rear_scale(name):
 
 
 def test_cases_valid():
-    """FR-5 / PRD 5.2: every range-end case used for page 2 is a valid design."""
+    """FR-5 / PRD 5.2: every range-end case used for page 3 is a valid design."""
     for name, values in CASES.items():
         frame, problems = check(values)
         assert frame is not None and not problems, (name, problems)
@@ -281,12 +296,15 @@ def test_cases_valid():
 
 
 def test_ruler_and_title_every_page(hw1):
-    """FR-20: both pages carry the 100 mm (283.46 pt) ruler, the note "Print at 100 % /
-    actual size" and the title block (name, date, layout, version, derived numbers)."""
+    """FR-20: both 1:1 pages (2 and 3) carry the 100 mm (283.46 pt) ruler, the note "Print
+    at 100 % / actual size" and the title block (name, date, layout, version, derived
+    numbers). The overview (page 1, FR-17) has neither the ruler nor the note."""
     _, path, _ = hw1
     streams = pdf_tools.content_streams(path.read_bytes())
-    assert len(streams) == 2
-    for page, stream in enumerate(streams, start=1):
+    assert len(streams) == 3
+    assert "ScaleRuler" not in streams[0]
+    assert "Print at 100 %" not in pdf_tools.text(path, page=1)
+    for page, stream in enumerate(streams[1:], start=2):
         ruler = [pts for tags, _, _, pts in pdf_tools.stroked_paths(stream) if "ScaleRuler" in tags]
         assert _length(ruler[0]) * PT == pytest.approx(283.46, abs=0.03), page
         text = pdf_tools.text(path, page=page)
@@ -300,7 +318,7 @@ def test_ruler_and_title_every_page(hw1):
 
 
 def test_rear_line_weights(hw1):
-    """FR-21: on page 2, outlines 0.35 mm, centre lines 0.25 mm, dimensions 0.18 mm."""
+    """FR-21: on page 3, outlines 0.35 mm, centre lines 0.25 mm, dimensions 0.18 mm."""
     _, _, stream = hw1
     groups = {"Dim": "dim", "Axle": "dim", "Centre": "centre", "Outline": "outline"}
     seen = set()
@@ -335,13 +353,14 @@ def _bodies(stream, values):
 
 @pytest.mark.parametrize("name", list(CASES))
 def test_rear_text_clear(name):
-    """FR-19 legibility: no word on page 2 overlaps another word, a stay
-    body, the BB shell, a dropout plate or any drawn line (Poppler's word boxes, shrunk
-    0.2 mm, vs page 2's content stream)."""
+    """FR-19 legibility: no label or other text on page 3 overlaps another, a stay body, the
+    BB shell, a dropout plate or any drawn line (the texts' rotated boxes, shrunk 0.2 mm,
+    vs page 3's content stream). This is the 3.5 mm collision guard for the rear plan's
+    stacked labels."""
     values = CASES[name]
-    _, path, stream = _render(values, "rear-" + name)
-    words = pdf_tools.word_quads(path, page=2)
-    assert any(w == "@top" for w, _ in words)  # not vacuous: this is the rear page
+    _, _, stream = _render(values, "rear-" + name)
+    words = label_quads(stream)
+    assert any(w.startswith("O.L.D.") for w, _ in words)  # not vacuous: the rear page
     for i, (wa, a) in enumerate(words):
         for wb, b in words[i + 1:]:
             assert not pdf_tools.overlap(a, b), (wa, wb)
@@ -352,3 +371,52 @@ def test_rear_text_clear(name):
         for tags, _, closed, pts in pdf_tools.stroked_paths(stream):
             for seg in zip(pts, pts[1:] + (pts[:1] if closed else [])):
                 assert not pdf_tools.overlap(box, list(seg)), (word, tags)
+
+
+# --- FR-18 dimension text and stacking on page 3 ----------------------------------------
+
+
+@pytest.mark.parametrize("name", list(CASES))
+def test_rear_dimension_text_along_line(name):
+    """FR-18 dimension text and placement on page 3, for every case
+    (test_side_page.check_dimension_text): the plan's five dimensions and the two
+    true-length dimensions are checked."""
+    _, _, stream = _render(CASES[name], "rear-" + name)
+    assert check_dimension_text(stream) == 7
+
+
+@pytest.mark.parametrize("name", list(CASES))
+def test_stacked_dimensions_apart(name):
+    """FR-18 placement: the stacked parallel dimensions behind the dropouts (O.L.D. and the
+    two dropout spacings) have their dimension lines at least 20 mm apart."""
+    _, _, stream = _render(CASES[name], "rear-" + name)
+    v = CASES[name]
+    xs = sorted(_dim_line(stream, tag, size)[0][0] for tag, size in (
+        ("DimOld", v["rear_old"]), ("DimCsDropout", v["cs_spacing_dropout"]),
+        ("DimSsDropout", v["ss_spacing_dropout"])))
+    assert all(b - a >= 20.0 - 1e-3 for a, b in zip(xs, xs[1:])), xs  # PDF: 0.0001 pt
+
+
+@pytest.mark.parametrize("name", list(CASES))
+def test_text_inside_page(name):
+    """FR-21: on every page every text's rotated box lies inside the page, within the
+    15 mm margin (the page size counts rotated text)."""
+    _, path, _ = _render(CASES[name], "rear-" + name)
+    streams = pdf_tools.content_streams(path.read_bytes())
+    for page, (stream, (w_pt, h_pt)) in enumerate(zip(streams, pdf_tools.page_sizes_pt(path)), 1):
+        w, h = w_pt / PT, h_pt / PT
+        quads = label_quads(stream, shrink=0)
+        assert quads, page  # not vacuous: every page has its labels and title block
+        for text, quad in quads:
+            for x, y in quad:
+                assert 15.0 - 1e-3 <= x <= w - 15.0 + 1e-3, (page, text)  # 0.0001 pt
+                assert 15.0 - 1e-3 <= y <= h - 15.0 + 1e-3, (page, text)
+
+
+@pytest.mark.parametrize("name", list(CASES))
+def test_rear_lines_break_behind_labels(name):
+    """FR-18: on page 3 no dimension or extension line passes behind another dimension's
+    label (such as a stacked spacing's extension line past an inner label): each is broken
+    there, leaving at least 1 mm clear around the label's box."""
+    _, _, stream = _render(CASES[name], "rear-" + name)
+    assert check_breaks(stream) > 20

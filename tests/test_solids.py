@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 """3D model and STL export: FR-8, FR-9, FR-10, FR-11, FR-12, FR-16.
 
 Sizes are read back from the PythonSCAD objects (bounding boxes, and volumes from their

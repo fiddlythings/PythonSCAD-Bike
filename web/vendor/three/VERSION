@@ -1,0 +1,16 @@
+three.js 0.185.1 (r185), MIT licence (LICENSE), for the 3D view (PRD FR-29).
+
+From the npm package tarball:
+  https://registry.npmjs.org/three/-/three-0.185.1.tgz
+  sha256 a2143f5bf978bd3470a51024b2b6bdd581913ba8f36ff1538d433f3a95adf2df
+  npm integrity sha512-5aojFCXKwnjBRZvUnt3WFfEcvUJgkN5LlijRFN95hMy8WVkG4I0QNcJE+OuWvuJ0bOdStrbfXn0pkd6/QyiAlg==
+
+0.185.1 is the newest release whose package has the minified build; later ones ship only
+three.module.js and three.core.js. three.module.min.js imports ./three.core.min.js.
+
+Each file is copied unchanged from the tarball (sha256, file, path in the tarball):
+86bcee248b64f44bcfc23c331ae74619061957d59cab040171dcb6fb5900beb6  three.module.min.js  package/build/three.module.min.js
+05b2609338c76cd65daf74f3ac515bc9a5045e1b3b33edc07d8c9bd55250fa90  three.core.min.js  package/build/three.core.min.js
+023ed97f848b633d8bcd53d4db3b996d29d0c644088700691297c552257d480b  STLLoader.js  package/examples/jsm/loaders/STLLoader.js
+faabb4e8dfd9235ee4a9fd7c9a3d75f90f1689dbd4944bd6fd32117dacec5f93  OrbitControls.js  package/examples/jsm/controls/OrbitControls.js
+8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc  LICENSE  package/LICENSE

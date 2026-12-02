@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 """README and its examples (PRD FR-24, FR-25)."""
 
 import re
@@ -31,6 +34,13 @@ def test_example_pdfs_exist():
     for stem in EXAMPLES:
         pdf = REPO / "docs" / "example" / f"{stem}.pdf"
         assert pdf.read_bytes().startswith(b"%PDF-")
+
+
+def test_readme_has_web_section():
+    """FR-24: the README has a "Try it in the browser" section, on building and serving the
+    web version yourself (6.7)."""
+    text = (REPO / "README.md").read_text()
+    assert re.search(r"^## Try it in the browser$", text, re.MULTILINE)
 
 
 def test_readme_links_resolve():

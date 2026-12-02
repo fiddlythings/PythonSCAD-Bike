@@ -1,0 +1,24 @@
+{
+  "upstream": "https://github.com/pythonscad/pythonscad",
+  "release": "v1.2.2",
+  "commit": "b83ea38696778eac4768783e3f97bf143df3a03a",
+  "last_modified": "2026-11-28",
+  "zip": {
+    "url": "https://github.com/pythonscad/pythonscad/releases/download/v1.2.2/pythonscad-v1.2.2-wasm.zip",
+    "sha256": "dd1c60505ccec8c2f22f6f86205180c490a0401c3f67463738bd64e96c16a715"
+  },
+  "files": [
+    {
+      "name": "pythonscad.js",
+      "sha256": "ab757219a6fd2f5a1b070c30476022db9b4f9f9758a37a10f0247d9f390878ee"
+    },
+    {
+      "name": "pythonscad.wasm",
+      "sha256": "9541e3a6e73dec813646671a36b54c2a14c3da448323e6d39bb294b824246cb8"
+    },
+    {
+      "name": "pythonscad.data",
+      "sha256": "3479a32a5b178833468a06132c13a8e5271942283ba7c505cda723fe1502b211"
+    }
+  ]
+}

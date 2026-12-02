@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 """STL structural check: FR-12, FR-16. Pure Python, no pythonscad needed."""
 
 import struct

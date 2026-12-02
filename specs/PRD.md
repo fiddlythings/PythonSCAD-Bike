@@ -44,7 +44,7 @@ promise. **[U]**
 - Drawing wheels and tyres: never; axle positions only. **[U]**
 - Cargo, recumbent and other layouts: later. **[U]**
 - 3MF export, structural analysis, weight, rider fit, components. **[P]**
-- Running in stock OpenSCAD or the browser playground. **[P]**
+- Running in stock OpenSCAD. **[P]** The web version is section 6.7.
 
 ### Anti-goals (it has failed even if it "works")
 
@@ -57,9 +57,10 @@ promise. **[U]**
 ## 3. Constraints
 
 - Runtime: PythonSCAD 1.2.2 or later (tested: Linux AppImage 1.2.2). Its bundled Python is
-  3.12.3; the core and command line must also run on Python 3.13. **[P]**
+  3.12.3; the core and command line must run on Python 3.12, 3.13 and 3.14. **[P]**
 - PythonSCAD has no plugin API; the tool is a Python package plus a design file. **[U]**
-- Every user trusts the design once ("Trust Design", or `--trust-python`). Documented, never bypassed.
+- Every desktop-app user trusts the design once ("Trust Design", or `--trust-python`). Documented, never bypassed.
+  The web version (6.7) runs Python only through the engine's embedding API, which has no trust step.
 - Verified facts about PythonSCAD 1.2.2 that constrain the build:
   - `__file__` is undefined when the app runs a design.
   - Command-line parameter sets (`-p`/`-P`/`-D`) do not reach `add_parameter` values in a Python design.
@@ -97,7 +98,17 @@ promise. **[U]**
 - No third-party Python dependencies in the core, because importing pip packages in the
   app's bundled Python is unverified. **[P]**
 - Units: millimetres and degrees. **[P]**
-- Licence: GPL-2.0-or-later, matching PythonSCAD. **[U]**
+- Licence: everything in the repository is open source under GPL-2.0-or-later: the core,
+  the app layer, the command line, the web page, and the build and deployment files. These
+  are the same terms as PythonSCAD and OpenSCAD, on which it is built. GPL is chosen over a
+  permissive licence so that no licences are mixed and upstream's goals are honoured
+  **[U]**. Third-party files keep their own licences: three.js is MIT, vendored with its
+  licence in `web/vendor/three/`; the PythonSCAD engine that the web page serves is GPL,
+  and the page's footer links its exact source (FR-33) **[U]**. Every source file written
+  for this project starts with two lines, in that file type's comment form:
+  `Copyright (C) 2026 Reagen Ward`, then `SPDX-License-Identifier: GPL-2.0-or-later`. This
+  covers Python, JS, HTML, CSS, build and deployment files, and tests. Vendored third-party
+  files keep their own notices **[U]**.
 
 ## 4. Approach
 
@@ -299,8 +310,8 @@ IDs are stable; every test names the requirement it covers.
   plates equals O.L.D.; each plate extends outward by `dropout_thickness`. Stays end on the
   plate mid-plane: the rear chainstay and seat stay dropout ends use their own spacing
   inputs and must land within the plate (FR-5); the fork blade dropout ends are at
-  y = ±(front_old/2 + dropout_thickness/2). Page 2 dimensions O.L.D. between the inner
-  faces. Page 2 and the 3D model use the same plate constants from one module.
+  y = ±(front_old/2 + dropout_thickness/2). Page 3 (rear triangle) dimensions O.L.D. between the inner
+  faces. Page 3 and the 3D model use the same plate constants from one module.
 - 3D conventions **[P]**: tubes are cylinders on their centre lines. **[U]** Every tube end
   that joins another part is mitred to it: the tube is cut by that part's outer solid (a
   cylinder of the part's OD on its axis, long enough to clear the joint; the crown box for
@@ -400,15 +411,35 @@ IDs are stable; every test names the requirement it covers.
 - FR-16. All outputs of one run are built in memory first; if any cannot be built (e.g. page
   too large, FR-21) nothing is written — the command line exits 1 when the design itself
   cannot be drawn (e.g. page too large) and 2 when the STL cannot be built or a write fails;
-  the app prints the build-failure line (FR-15c) **[P]**. Both the command line and
+  the app prints the build-failure line (FR-15c), and the web page shows it as a problem
+  with the design in plain words, as the command line words it, not as an internal error
+  **[P]**. Both the command line and
   `to-app` refuse values with more than two decimals, judged from the JSON text (FR-15b).
   Outputs never silently overwrite: each write replaces the previous file of the
   same name only after the new one passes its checks. **[P]**
 
 ### 6.5 PDF layout drawing
 
-- FR-17. One PDF file, two pages, each sized to fit its content at exactly 1:1. No tiling. **[U]**
-- FR-18. Page 1, side elevation: tube centre lines, tube outlines at outside diameter,
+- FR-17. One PDF file, three pages **[U]** (overview added 2026-12-02 from a builder's print the
+  author supplied):
+  - Page 1, overview, NOT 1:1: the side elevation of FR-18, with its dimensions and
+    angles, scaled to fit one landscape A4 page (297 × 210 mm; it prints on Letter with the
+    printer's fit-to-page, since it is not to scale anyway) **[P]**. Text is 3 mm tall and
+    lines keep the FR-21 weights on the paper **[P]**. The page says "Overview - not to scale
+    (1:N)", where N is the scale, rounded up to a whole number so the drawing fits **[P]**.
+    It has the title block of FR-20, with a 100 mm scale bar drawn at the overview's scale and
+    labelled "100 mm at 1:N" in place of the 1:1 ruler, and the heading in place of the print
+    note, inside the title block **[P]**. Labels are laid out for the overview's own text size
+    (3 × N mm in model units), not scaled up from the 1:1 layout; label gaps, dimension ticks
+    and extension-line gaps grow in proportion to the text size so they read on paper, and the
+    dimensions beside the tubes sit at least the tube radius plus the label's depth plus a
+    clearance away (never closer than at 1:1), so labels stay clear of the tubes at any N; at
+    3.5 mm text all of these equal the 1:1 values **[P]**. The page is always
+    297 × 210 mm: a design name too long for its title block slot is shortened with "…" on
+    this page only; the 1:1 pages show it in full **[P]**.
+  - Pages 2 and 3: the side elevation (FR-18) and rear triangle (FR-19), each sized to fit its
+    content at exactly 1:1. No tiling. **[U]**
+- FR-18. Page 2, side elevation (1:1): tube centre lines, tube outlines at outside diameter,
   fork, axle position marks (no wheels), and dimensions and angles for: seat and head
   angles, seat tube length, top tube length, head tube length, chainstay length, BB drop,
   fork length and rake, stack, reach, wheelbase. **[U]** (list **[P]**)
@@ -416,22 +447,43 @@ IDs are stable; every test names the requirement it covers.
   stay and fork blade are drawn in projection; the steering axis is drawn in segments
   (rake foot → crown race → head tube bottom, head tube top → steerer top) so it never
   overprints the head tube centre line; STA is measured at the BB and HTA at the rake foot
-  point on the axis, both from the rear horizontal; labels are "<name> <value to 0.1>"
-  with "°" for angles; dimensions are placed to clear tubes and each other. The title
+  point on the axis, both from the rear horizontal; dimensions are placed to clear tubes
+  and each other. A dimension or extension line is broken where it would pass behind another
+  label, leaving 1 mm clear around the label; tube outlines and centre lines are never broken.
+  This holds on every page and on screen **[P]**.
+  Dimension text **[U]** (from the builder drawings the author supplied, 2026-12-02): every
+  linear dimension's text runs parallel to its dimension line, centred along it and just
+  outside it, turned so it reads left to right or bottom to top (never upside down); a
+  vertical dimension has vertical text. Angle labels stay horizontal beside their arcs.
+  Placement **[P]**: the text sits on the side of the line its top faces ("above" the line as
+  read), as on the sample drawings; a label longer than its dimension's span moves to the
+  outer side (away from the part it measures), still centred; one already on the outer
+  side stays. The chainstay dimension sits at least 40 mm below the stay, further when its
+  label would otherwise cross the BB-drop extension line. Stacked parallel dimensions (the rear plan's spacings) are at
+  least 20 mm apart, so their enlarged on-screen labels (FR-28) do not overlap.
+  This applies to every page and to the on-screen drawings (FR-28).
+  Label text **[U]**: a length is its value to 0.1 followed by "mm" with no space (e.g.
+  "550.0mm"), with no name wherever the dimension's position says what it is: tube lengths
+  (seat, top, head tube, chainstay, fork), the rear plan's spacings, the true-length stays,
+  rake and BB drop. A short prefix only where a bare number would be ambiguous **[U]**:
+  "Stack 549.9mm", "Reach 390.8mm", "WB 1008.1mm" and "O.L.D. 135.0mm". Angles are the value
+  with "°" (e.g. "73.0°"). The title
   block lists the derived numbers; 3D stay and blade lengths are labelled "Chainstay tube,
   true 3D", "Seat stay tube, true 3D", "Fork blade tube, true 3D" so they cannot be
   confused with the mid-plane CS and Fork dimensions on the drawing.
-- FR-19. Page 2, rear triangle: a top-down plan (stays, BB shell, dropouts, O.L.D., centre
+- FR-19. Page 3, rear triangle (1:1): a top-down plan (stays, BB shell, dropouts, O.L.D., centre
   spacings) plus a true-length view of one chainstay and one seat stay, each in its own
   plane, with true length and angles dimensioned. **[U]**
-- FR-20. Every page carries a 100 mm scale-check ruler, the note "Print at 100 % / actual
+- FR-20. Every 1:1 page (pages 2 and 3; the overview per FR-17) carries a 100 mm scale-check ruler, the note "Print at 100 % / actual
   size", and a title block: design name, date, layout, tool version, and the derived numbers. **[P]**
 - FR-21. Page layout is deterministic **[P]**:
   - margin 15 mm on all sides; title block band 50 mm high along the bottom, full width; its frame is 45 mm high, leaving the band's top 5 mm empty so drawings never touch the frame **[P]**; the page widens if a narrow drawing would leave the title block too little room **[P]**;
   - page width and height = content bounding box + margins + title block, rounded up to whole mm;
   - maximum 5000 mm per side; larger is an error;
   - line weights: outlines 0.35 mm, centre lines 0.25 mm dash-dot, dimensions 0.18 mm;
-  - text: Helvetica (a standard PDF font), 3.5 mm.
+  - text: Helvetica (a standard PDF font), 3.5 mm; encoded as WinAnsi (Windows-1252), so
+    every character of that set prints (including "…", "–", "’", "€" and "°"); any other
+    character prints as "?" **[P]**.
 - FR-22. Scale accuracy: in the PDF's own coordinates, every drawn length equals its model
   length within 0.01 mm (1 mm = 72/25.4 pt). **[P]**
 - FR-23. Written by our own dependency-free PDF writer; PythonSCAD's PDF export is not used. **[U]**
@@ -447,6 +499,7 @@ IDs are stable; every test names the requirement it covers.
   - printing at 1:1;
   - a pointer to the parameters (5.2);
   - running the tests;
+  - "Try it in the browser": how to build and serve the web version yourself (6.7);
   - limits and plans;
   - the licence.
 
@@ -460,14 +513,214 @@ IDs are stable; every test names the requirement it covers.
   regenerated whenever the drawing or the defaults change, and a test checks that each
   example design file loads and passes validation.
 
+### 6.7 Web version
+
+A page that runs the unchanged Python core in the browser, so a builder can try SCAD-Bike
+from a link with nothing to install.
+
+- FR-26. Purpose and engine **[U]** / **[P]**:
+  - A builder enters the same dimensions as in the app, watches the drawing and the frame
+    numbers as they type, and downloads the 1:1 PDF layout sheet, the STL or the design
+    file. No Python is shown and no code is edited.
+  - The page runs the unchanged core (`scadbike`, `scadbike_3d`) in the upstream PythonSCAD
+    WebAssembly engine (CPython 3.14, Manifold backend) in a Web Worker, called only through
+    the engine's embedding API. No trust or authorisation prompt ever appears.
+  - Geometry, validation and drawing are not re-implemented in JavaScript.
+  - The page never loads the engine, or anything else, from a third-party host at run time.
+  - The only Python the page calls is a bridge package, `scadbike_web`, whose functions are
+    plain Python and testable natively. Calls pass JSON in and out.
+- FR-27. Inputs **[P]**: the form is generated from `scadbike.params.PARAMS` (one source). It
+  has every input of the app's panel, in the same groups, with the same labels, units, ranges
+  and 0.01 step, and shows two decimals. Each change triggers an update, debounced so typing
+  does not stutter. Range and two-decimal faults are reported by the core's validation, with
+  the app's messages; the page does not re-implement them.
+- FR-28. Live drawing and numbers **[P]**:
+  - Side and Rear tabs show the drawing, rendered to SVG (in mm) by `scadbike/drawing/svg.py`
+    from the same `View` items the PDF writer renders, so the screen shows the same geometry,
+    dimensions and labels as the PDF. Title blocks are left out. The views zoom and pan.
+    On screen, lines keep the PDF's relative weights at a fixed screen width (4 px per mm of
+    the PDF line width, dashes scaled alike), so they stay visible at any zoom; the SVG
+    itself keeps the PDF's mm widths. **[P]**
+  - On screen, every drawing label is shown at least 9 px tall, so the dimensions read at
+    the whole-drawing view; once zoomed in far enough that the label's true size (3.5 mm,
+    FR-21) is larger, it is shown at that size. Each label is scaled about its own anchor
+    point. The PDF and the SVG text sizes are unchanged. **[U]**
+    The on-screen views use a 25 mm margin around the drawing, so labels enlarged at Fit are
+    not clipped; this holds for a drawing pane of a 1280 × 720 window or larger. In smaller
+    windows labels may touch until zoomed in. The PDF margins are unchanged. **[P]**
+  - The newest values always win: every request carries an increasing id, and a reply older
+    than the last one applied for its kind, or one the worker marks superseded, is dropped,
+    so a stale drawing, number list or file never replaces a newer one. **[P]**
+  - The frame numbers are the labels and values of the app's numbers panel, in the same
+    order, under the drawing.
+  - While the input is invalid, the last valid drawing stays, greyed, and the problems show
+    in red above the numbers, with the app's text.
+- FR-29. 3D tab **[P]**: shows the solid STL (three.js, vendored at a pinned version, with
+  orbit controls and a spinner while it renders). It is re-rendered shortly after typing
+  stops, only while the 3D tab is open or an STL download is pending.
+  - Before asking for any STL, the 3D tab checks that the browser provides WebGL 2. If not,
+    the 3D pane shows one plain line, "The 3D view needs WebGL 2, which this browser does
+    not provide. The drawings and downloads still work.", asks for no STL for the view,
+    and remembers the result for the page's life. "Internal error" stays for STL
+    tracebacks and unreadable STLs. **[P]**
+  - A lost WebGL context is redrawn when the browser restores it. **[P]**
+- FR-30. Downloads, Load and Save **[U]** / **[P]**:
+  - Downloads are named by the FR-15c rule: `<safe_name(design_name)>.pdf`,
+    `<safe_name(design_name)>.stl` and `<safe_name(design_name)>.scadbike.json`.
+  - PDF is byte-identical to the app's for the same values and date. This holds because the
+    PDF writer is deterministic (FR-23: no creation dates or IDs), so the same values and
+    the same date string give the same bytes. The page passes the browser's local date as
+    `YYYY-MM-DD`.
+  - STL passes `check_stl` and is geometrically equal to the app's (volume within 0.5 mm³,
+    bounding box within 0.001 mm); the triangulation may differ.
+  - Save writes the design JSON, byte-identical to the command line's, because both use
+    `design_io.to_json` (FR-13).
+  - Load reads a design JSON written by Save, the command line or the app, with the checks of
+    FR-15b and FR-16, including the two-decimal rule taken from the JSON text. On failure the
+    problems are shown and the form is unchanged. Only design files load, not the app's
+    parameter-set file.
+  - Every download button is disabled while the input is invalid or the engine is not ready.
+    Load JSON is enabled whenever the engine is ready, valid form or not.
+  - Each download acts on the bridge's reply for the current values, not on the button's
+    state: if the bridge returns problems, they are shown and nothing downloads. Files are
+    saved as `application/octet-stream`, so no browser opens them in a viewer. While a file
+    is being made its button shows busy, and a second click is ignored.
+  - One STL is kept, with the update it was made for; the STL download reuses it only when
+    that update is the current form's, otherwise a new STL is made first.
+  - Messages about files **[P]**:
+    - A refused load or download shows in its own red box above the frame's problems:
+      "Could not load <file name>:" or "Could not make the PDF:" / "the STL:" / "the design
+      file:", then one "- <problem>" line per problem.
+    - A traceback, a malformed reply or a page error during a load or download shows in the
+      "Internal error" box, with the cause under Details.
+    - Neither changes the frame's state: validity, greying, buttons and the frame's own
+      problems stay as they were. Both clear at the next load or download, and on any change
+      to the form.
+    - An update's internal error still greys the frame and disables the downloads until the
+      next good update.
+    - If the engine stops during a file request, the engine's "stopped unexpectedly" view
+      with Retry is the message, and the button returns to idle.
+- FR-31. Autosave **[P]**:
+  - After every change the form's values are kept in the browser's `localStorage` under the
+    key `scadbike.values`, valid or not. Nothing is sent to a server.
+  - They are put back at page load, before the engine is ready, if their keys match the
+    inputs and each value has the right type (number, text, or one of the choices). That is
+    a format check, not validation: problems, if any, show once the engine is ready. Values
+    that fail the format check are dropped, with a note, and the defaults are used.
+  - Values typed while the engine loads are never replaced by the restore, because the
+    restore happens at page load, before any typing is possible.
+  - "Reset to defaults" is the one item of the top bar's "Menu ▾" (after "? Guide"). The menu
+    closes on choosing the item, on a click outside it, and on Escape. Reset overwrites the
+    stored values with the defaults; before the engine is ready, its update is sent once the
+    engine is ready.
+  - A restored number is shown to two decimals unless that would change its value, in which
+    case it is shown in full, so the core still reports a value with more than two decimals.
+  - Notes show one line each in a status strip under the top bar, hidden until they apply:
+    - "Autosave is off in this browser": shown when any storage call throws, with the error
+      as its tooltip; hidden again after a later successful write. The page writes once at
+      every load, so a storage failure shows at load.
+    - "Saved values were unreadable; defaults restored": shown at load when stored values fail
+      the format check; hidden on Reset and after a design file loads.
+  - If storage is unavailable or full, the page keeps working.
+- FR-32. Engine pin and loading **[P]**:
+  - The engine files are pinned by sha256 in `web/engine.lock.json`, together with the
+    upstream URLs they come from. The build verifies each file against the lock; an
+    unpinned engine is never used. The engine is never committed to the repository. The
+    engine is served from the same origin as the page, so the page does no runtime
+    verification.
+  - The form is usable at once. The drawing pane shows a progress bar (bytes received of
+    total) when the total is known, and is indeterminate otherwise, until the engine is ready.
+  - If the engine fails to load, the pane says so plainly ("could not load"), with a Retry
+    button; it never hangs. Failures are: a worker crash, an out-of-memory error, a non-2xx
+    fetch of any engine or package file, a device that cannot run the engine, and a load
+    that has not reached ready within a timeout (default 180 s).
+  - A traceback from the bridge is shown as "Internal error" with a details toggle, never
+    swallowed.
+- FR-33. Guide, footer, layout and browsers **[U]** / **[P]**:
+  - Breakpoints (viewport width in CSS px): desktop above 1000; narrow desktop above 700 up
+    to 1000; phone 700 and below.
+  - A "? Guide" button in the top bar opens and closes a guide panel ("Guide", with a close
+    button). Its text lives in one HTML file (`guide.html`); until it loads the panel reads
+    "Loading the guide…", and if it cannot load the panel says so, with the cause, in red.
+    The guide opens with one line ("Six steps from the first input to a printed drawing.
+    Lengths are in mm and angles in degrees.") and six numbered steps, each with a "Show me"
+    button whose target is a CSS selector in the guide file:
+    1. Layout and name: the Layout group.
+    2. Geometry: the Geometry group.
+    3. Front end: the Front end group.
+    4. Rear triangle and Tubes: both groups.
+    5. Check the numbers and drawing: the drawing pane and the numbers.
+    6. Download and print the PDF: the PDF button. Page 1 is an overview, not to scale; print
+       pages 2 and 3 at 100 % and check the 100 mm ruler.
+  - "Show me" clears any earlier highlight, opens each target group, highlights every target
+    for 3 s (an amber outline with a soft halo), scrolls the first into view and focuses it.
+    On a narrow desktop or a phone it first closes the guide; on a desktop the guide stays
+    open. One step is highlighted at a time. A target that is invalid or matches nothing
+    leaves no highlight and shows "Internal error" with the cause (FR-30).
+  - Opening the guide focuses it. Escape closes it when the focus is inside it (on a phone,
+    where it is a dialog, Escape always closes it); an Escape that closes the open Menu
+    closes only the menu. Closing by Escape or the close button returns the focus to
+    "? Guide".
+  - The footer shows "SCAD-Bike <version>"; "Engine: PythonSCAD <x.y.z>, Python <x.y.z>" once
+    the engine is ready; and "engine files of <date>, sha256 <first 12 hex digits of the
+    engine's .wasm>" (the full hash on hover), all from `version.json` except the running
+    engine's versions. It links, each in a new tab, the repository ("Source"), the licence
+    ("Licence: GPL-2.0-or-later"), the PythonSCAD source of the exact engine served, at its
+    release tag ("PythonSCAD source (GPL-2.0)", from `version.json`) and the mitre-template
+    generator of section 2 ("Mitre templates"). If
+    `version.json` is missing or incomplete the footer says "The versions could not load:"
+    with the cause, in red.
+  - Desktop layout: the top bar (Load JSON, Save JSON, PDF, STL, "? Guide", "Menu ▾"), the
+    notes strip when it has a note, inputs on the left in collapsible groups, the drawing
+    pane (tabs, drawing, problems, numbers) on the right, the footer below. The open guide is
+    a column at the far right and the drawing pane narrows for it.
+  - Narrow desktop: as desktop, but the open guide lies over the right of the drawing pane
+    at its full height, so the drawing keeps its width.
+  - Phone: one column with no sideways scrolling, in the order top bar, notes, drawing pane
+    (drawing, problems, numbers), form, footer. The open guide fills the screen as a modal
+    dialog, and Tab stays inside it.
+  - Chromium and Firefox on desktop are supported and tested. Phones are best effort; if the
+    engine cannot run on a device, the page says so. A WebKit smoke test runs where WebKit
+    can run and is skipped, with the reason, where it cannot.
+- FR-34. Build and self-hosting **[P]**:
+  - The engine is an upstream PythonSCAD release: `web/engine.lock.json` records its release
+    tag and commit (v1.2.2, b83ea38696778eac4768783e3f97bf143df3a03a), the URL and sha256 of
+    that release's published WebAssembly zip, and the sha256 of each of the three engine
+    files (`pythonscad.js`, `pythonscad.wasm`, `pythonscad.data`) inside it **[P]**.
+  - `tools/build_web.py` takes the engine files from a local folder named by an environment
+    variable (`SCADBIKE_ENGINE_DIR`), or downloads the release zip, verifies it, and takes
+    the three files from it. It verifies each file's sha256 against the lock and, on any
+    mismatch, refuses and writes nothing. `version.json` carries the tag and commit.
+  - It writes `dist/web/` (git-ignored), which holds: the page's HTML, JS and CSS; the
+    vendored three.js; `params.json`; `version.json`; the package manifest and copies of the
+    `.py` files of `scadbike`, `scadbike_3d` and `scadbike_web`; the verified engine files;
+    and `.gz` siblings of the large files, every output file of 100 KB or more (`.br` too when
+    available).
+  - The page is a static site served by any HTTPS static server with the right MIME types
+    (including `application/wasm`) and pre-compressed files; a generic container is provided
+    (`deploy/`). The container runs as a non-root user. Host-specific deployment files are
+    not part of the repository.
+  - Caching: every file, the engine included, is served `Cache-Control: no-cache`, so a
+    browser revalidates on each visit (a small "not modified" reply unless the file
+    changed) and a rebuild or a new engine shows at once **[U]**.
+
 ## 7. Testing **[U]** (method agreed) / **[P]** (detail)
 
 - **Reference frames** **[U]**: published manufacturer geometry charts that give both
   builder numbers and stack/reach, plus hand-worked examples for a diamond and a Hellenic
   frame (no published Hellenic chart is available). Stored with their sources in
   `specs/reference-frames.md`.
-- **Core**: pytest on Python 3.12 and 3.13. Solved numbers match the reference frames within
+- **Core**: pytest on Python 3.12, 3.13 and 3.14. Solved numbers match the reference frames within
   their published precision. Every FR-5 invalid case has a test.
+- **Web** **[P]**: end-to-end tests in real browsers against the built page.
+  - Chromium and Firefox on desktop are required; WebKit and phone viewports are best effort.
+  - The tests type real keys in the built page.
+  - Any browser dialog fails a test (there must be no trust prompt).
+  - Downloads are compared with the desktop outputs: the PDF and JSON byte for byte; the STL
+    by `check_stl` plus a volume within 0.5 mm³ and a bounding box matching the native STL
+    to 0.001 mm, because the triangulation may differ.
+  - The engine-failure path (FR-32) is exercised.
+  - The same suite can run against a deployed copy.
 - **PDF**: parse the file: page sizes per FR-21, ruler length per FR-22, required dimension
   labels present. Render to PNG and inspect visually, zooming on dimensions and the title block.
 - **STL**: header and triangle checks; bounding box matches the solved frame.

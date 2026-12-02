@@ -1,8 +1,12 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 """Design files: JSON of the form {"format_version": 1, "values": {...}} (FR-13).
 
 This module checks a file's structure and types only: its keys, the format version, and
-that each value is text or a finite number as its parameter needs. Ranges, choices and
-every cross-field rule are FR-5 validation, in one place: scadbike.validate.
+that each value is text or a finite number as its parameter needs (true and false are not
+numbers). Numbers load as floats. Ranges, choices and every cross-field rule are FR-5
+validation, in one place: scadbike.validate.
 """
 
 import decimal
@@ -85,7 +89,10 @@ def from_json(text: str) -> dict:
         problems += _check_values(doc["values"])
     if problems:
         raise DesignError(problems)
-    return {p.name: doc["values"][p.name] for p in PARAMS}
+    # A number written as 73 is the same value as 73.0 (JavaScript cannot write 73.0), and
+    # loads as a float, so to_json writes it back as every other route does (FR-30).
+    return {p.name: doc["values"][p.name] if isinstance(p.default, str)
+            else float(doc["values"][p.name]) for p in PARAMS}
 
 
 def _decimals(literal: Decimal) -> int:

@@ -4,10 +4,11 @@ A bicycle frame designer that runs inside PythonSCAD (an OpenSCAD fork with
 Python). You type builder dimensions (angles, tube lengths, BB drop, stay
 spacings, tube sizes) into PythonSCAD's parameter panel and it derives stack,
 reach, trail, wheelbase and the other numbers as you go. It handles diamond and
-Hellenic layouts and writes a 3D model (STL) and a 1:1 two-page PDF layout
-sheet: page 1 is the side elevation, page 2 the rear triangle in plan with
-true-length views of the stays. A command line does the same from a design
-file.
+Hellenic layouts and writes a 3D model (STL) and a three-page PDF layout
+sheet: page 1 is an overview of the side elevation fitted to one A4 page (not
+to scale), page 2 the side elevation at 1:1, page 3 the rear triangle at 1:1 in
+plan with true-length views of the stays. A command line does the same from a
+design file.
 
 For tube mitre templates, use the Sketchabike miter template generator:
 [miter.sketchabike.com](https://miter.sketchabike.com/)
@@ -27,16 +28,22 @@ The same frame with the Hellenic layout chosen in the panel:
 
 ### Example layout sheet
 
-The PDF the default diamond frame produces (shown reduced; the real file prints
-at 1:1). Page 1 is the side elevation with the main dimensions and a title block
-of derived numbers:
+The PDF the default diamond frame produces (shown reduced). Page 1 is the
+overview: the whole side elevation with its dimensions on one A4 page, drawn at
+1:7 and marked "not to scale", with a title block of derived numbers and a
+scale bar:
 
-![Example sheet, page 1: side elevation](docs/example/example-diamond-page-1.png)
+![Example sheet, page 1: overview of the side elevation](docs/example/example-diamond-page-1.png)
 
-Page 2 is the rear triangle in plan, with the chainstay and seat stay at their
+Pages 2 and 3 print at 1:1. Page 2 is the side elevation with the main
+dimensions:
+
+![Example sheet, page 2: side elevation at 1:1](docs/example/example-diamond-page-2.png)
+
+Page 3 is the rear triangle in plan, with the chainstay and seat stay at their
 true lengths:
 
-![Example sheet, page 2: rear triangle](docs/example/example-diamond-page-2.png)
+![Example sheet, page 3: rear triangle at 1:1](docs/example/example-diamond-page-3.png)
 
 The full-size PDFs and the design files they came from:
 
@@ -158,9 +165,13 @@ python -m scadbike my_frame.scadbike.json
 
 ## Printing the PDF
 
-Print at 100 % / actual size (the sheet says so). Each page is sized to fit
-its drawing at 1:1, so a large page needs a plotter or tiling. Check the scale
-against the 100 mm ruler on the sheet before you use the drawing.
+Page 1, the overview, is landscape A4 and not to scale: it says so, with its
+scale (for example 1:7), and has a 100 mm scale bar drawn at that scale. Print
+it on any A4 or Letter printer with fit-to-page; do not measure from it.
+
+Pages 2 and 3: print at 100 % / actual size (the sheet says so). Each is sized
+to fit its drawing at 1:1, so a large page needs a plotter or tiling. Check the
+scale against the 100 mm ruler on the sheet before you use the drawing.
 
 ## Parameters
 
@@ -172,13 +183,16 @@ defined in section 5.3.
 ## Running the tests
 
 ```
-uv run --extra dev pytest
+uv run --python 3.13 --extra dev pytest -q
 ```
 
+The suite runs on Python 3.12, 3.13 and 3.14 (use `--python 3.12`, `3.13` or
+`3.14`). The default run leaves out the `app` and `web` tests below.
+
 The `dev` extra installs pytest, the `pythonscad` pip module (for the tests
-marked `pythonscad`, which build the 3D model and STL) and `python-xlib`. The
-PDF tests read the output back with Poppler (`pdfinfo`, `pdftotext`,
-`pdftoppm`), which must be on `PATH`. Test files go to `tmp/test-output/`.
+marked `pythonscad`, which build the 3D model and STL), `python-xlib` and
+`playwright`. The PDF tests read the output back with Poppler (`pdfinfo`,
+`pdftotext`, `pdftoppm`), which must be on `PATH`. Test files go to `tmp/test-output/`.
 Expected values come from hand-worked examples and published geometry charts
 (`specs/reference-frames.md`), not from the code under test.
 
@@ -191,6 +205,62 @@ the `SCADBIKE_PYTHONSCAD_APPIMAGE` environment variable:
 SCADBIKE_PYTHONSCAD_APPIMAGE=/path/to/PythonSCAD.AppImage \
     uv run --extra dev pytest -m app tests/e2e_app -v
 ```
+
+The web suite (tests marked `web`, in `tests/e2e_web/`) drives the built web
+page in real browsers, Chromium and Firefox. It is skipped by default. It builds
+the page itself with `tools/build_web.py` and serves it locally, so it needs the
+Playwright browsers and the engine files in a folder named by
+`SCADBIKE_ENGINE_DIR`. The engine files are `pythonscad.js`, `pythonscad.wasm`
+and `pythonscad.data` from PythonSCAD's v1.2.2 release
+(`pythonscad-v1.2.2-wasm.zip`). Running `tools/build_web.py` once downloads and
+checks them and keeps them in `~/.cache/scadbike/engine/`, in a folder named for
+the sha256 of the `.wasm` (see "Try it in the browser" below).
+
+With `SCADBIKE_WEB_URL` set, the suite tests the page at that URL instead, such
+as a deployed copy, and also checks how its server answers: the file types,
+compression, `no-cache` and "not modified" replies (`tests/e2e_web/test_served.py`,
+skipped otherwise). The 3D view's tests draw with WebGL, which headless Firefox
+lacks on a host without EGL, so they run Firefox in a window on a private Xvfb
+display and need Xvfb as well:
+
+```
+uv run --extra dev playwright install chromium firefox webkit
+uv run python tools/build_web.py
+SCADBIKE_ENGINE_DIR=~/.cache/scadbike/engine/9541e3a6e73dec813646671a36b54c2a14c3da448323e6d39bb294b824246cb8 \
+    uv run --extra dev pytest -m web tests/e2e_web
+```
+
+## Try it in the browser
+
+The web version runs the same Python core in a browser, with nothing to install:
+you type the same dimensions, watch the drawing and the frame numbers, and
+download the 1:1 PDF, the STL or the design file. Its engine is PythonSCAD built
+for WebAssembly. The first visit downloads about 12 MB from a server that sends
+the pre-compressed files the build writes, such as the container in `deploy/`; a
+plain static server sends the files uncompressed, about 36 MB. Later visits only
+check that the browser's copy is still current.
+
+![The web version: inputs on the left, the side view and the frame numbers on the right](docs/img/web-workbench.png)
+
+There is no hosted copy to link to; build and serve it yourself.
+
+Build the site into `dist/web/`:
+
+```
+uv run python tools/build_web.py
+```
+
+It downloads the pinned engine from PythonSCAD's v1.2.2 release on GitHub
+(`pythonscad-v1.2.2-wasm.zip`), checks the zip and the three engine files in it
+against the sha256 values in `web/engine.lock.json`, and keeps them in
+`~/.cache/scadbike/engine/`. To use engine files you already have, name their
+folder in `SCADBIKE_ENGINE_DIR`; they are checked the same way. Any mismatch stops
+the build, and nothing is written.
+
+Serve `dist/web/` with the container in `deploy/` (see
+[deploy/README.md](deploy/README.md)), or with any static web server that sends
+the right types (`.wasm` as `application/wasm`, `.js` as `text/javascript`) and
+`Cache-Control: no-cache` on every file.
 
 ## Status and limitations
 
@@ -215,3 +285,6 @@ GPL-2.0-or-later, matching PythonSCAD. This program is free software; you can
 redistribute it and/or modify it under the terms of the GNU General Public
 License as published by the Free Software Foundation; either version 2 of the
 License, or (at your option) any later version. See `LICENSE`.
+
+The web page's 3D view uses three.js, which is MIT-licensed. Its files, with
+their licence, are in `web/vendor/three/`.

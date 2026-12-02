@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 """Reference frames transcribed from specs/reference-frames.md (test data, not product code).
 
 HW1 / HW2 are the hand-worked examples (diamond and Hellenic). They share

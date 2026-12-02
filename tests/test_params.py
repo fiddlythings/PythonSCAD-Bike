@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 """Parameter definition tests (PRD 5.2, FR-1, FR-2, FR-3)."""
 
 import pytest

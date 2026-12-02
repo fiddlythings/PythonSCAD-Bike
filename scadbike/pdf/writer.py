@@ -1,9 +1,15 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 """Dependency-free PDF writer (FR-17, FR-21, FR-22, FR-23).
 
 Output is deterministic PDF 1.4: one Helvetica font (WinAnsiEncoding), one
 uncompressed content stream per page, no dates or IDs. Coordinates are mm on the
-page converted to pt (1 mm = 72/25.4 pt) and written with 4 decimals.
+page converted to pt (1 mm = 72/25.4 pt) and written with 4 decimals. Horizontal text
+is placed with Td, turned text with the text matrix Tm (its rotation to 6 decimals).
 """
+
+import math
 
 from scadbike.drawing.primitives import (
     Arc,
@@ -14,7 +20,7 @@ from scadbike.drawing.primitives import (
     Text,
     arc_points,
     pdf_text,
-    text_left,
+    text_start,
 )
 
 PT_PER_MM = 72 / 25.4
@@ -23,9 +29,9 @@ WIDTHS_MM = {"outline": 0.35, "centre": 0.25, "dim": 0.18}  # FR-21
 DASHES_MM = {"outline": (), "centre": (6, 1.5, 0.5, 1.5), "dim": ()}  # dash-dot centre
 
 
-def _num(value: float) -> str:
-    """A PDF number with 4 decimals and no trailing zeros."""
-    text = f"{value:.4f}".rstrip("0").rstrip(".")
+def _num(value: float, decimals: int = 4) -> str:
+    """A PDF number with `decimals` decimals and no trailing zeros."""
+    text = f"{value:.{decimals}f}".rstrip("0").rstrip(".")
     return "0" if text in ("-0", "") else text
 
 
@@ -40,7 +46,7 @@ def _xy(p) -> str:
 def _string(text: str) -> str:
     """A PDF literal string: specials escaped, non-ASCII bytes as octal."""
     out = []
-    for byte in pdf_text(text).encode("latin-1"):
+    for byte in pdf_text(text).encode("cp1252"):  # WinAnsiEncoding
         c = chr(byte)
         if c in "()\\":
             out.append("\\" + c)
@@ -83,10 +89,16 @@ class _Content:
                 pts = arc_points(item.centre, item.r, item.start_deg, item.end_deg)
                 self._path(pts, item.style, False)
             case Text():
-                x = text_left(item)
+                start = _xy(text_start(item))
+                if item.angle_deg:
+                    # A rotation; 6 decimals keep it one to 1e-6 (4 would leave 1e-4).
+                    a = math.radians(item.angle_deg)
+                    c, s, ms = (_num(v, 6) for v in (math.cos(a), math.sin(a), -math.sin(a)))
+                    place = f"{c} {s} {ms} {c} {start} Tm"
+                else:
+                    place = f"{start} Td"
                 self.ops.append(
-                    f"BT /F1 {_pt(item.size)} Tf {_pt(x)} {_pt(item.at[1])} Td "
-                    f"{_string(item.text)} Tj ET"
+                    f"BT /F1 {_pt(item.size)} Tf {place} {_string(item.text)} Tj ET"
                 )
             case Marked():
                 self.ops.append(f"/{item.tag} BMC")

@@ -1,4 +1,7 @@
-"""PDF page 1, side elevation: FR-17, FR-18, FR-20, FR-21, FR-22.
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""PDF page 2, side elevation at 1:1: FR-17, FR-18, FR-20, FR-21, FR-22.
 
 Lengths are read back from the PDF's own content stream (pt -> mm with 72/25.4) and text
 with Poppler (tests/pdf_tools.py). Expected values come from the hand-worked examples and
@@ -14,8 +17,15 @@ import pytest
 
 from data.reference_frames import HW1, HW2, PUBLISHED_FRAMES, actual_top_tube
 from scadbike import __version__
-from scadbike.drawing.dims import angle_dim, axle_mark, linear_dim
-from scadbike.drawing.primitives import Arc, Circle, Line, Text, View
+from scadbike.drawing.dims import (
+    along_label,
+    angle_dim,
+    axle_mark,
+    break_dim_lines,
+    linear_dim,
+    upright,
+)
+from scadbike.drawing.primitives import Arc, Circle, Line, Marked, Text, View, text_width
 from scadbike.drawing.sheet import make_pdf
 from scadbike.outputs import check_pdf
 from scadbike.solve import solve
@@ -45,13 +55,13 @@ for _key, _value in (("fork_rake", 0.0), ("steerer_length_above", 0.0),
 
 def _render(values, name):
     """Solve, write the sheet to tmp/test-output/<name>.pdf; return (frame, path,
-    page 1's content stream)."""
+    page 2's content stream)."""
     frame = solve(values)
     data = make_pdf(frame, values, TODAY)
     OUT.mkdir(parents=True, exist_ok=True)
     path = OUT / (re.sub(r"[^A-Za-z0-9_-]", "_", name) + ".pdf")
     path.write_bytes(data)
-    return frame, path, pdf_tools.content_streams(data)[0]
+    return frame, path, pdf_tools.content_streams(data)[1]
 
 
 @pytest.fixture(scope="module")
@@ -108,37 +118,158 @@ def _lines(items, style):
     return [i for i in items if isinstance(i, Line) and i.style == style]
 
 
+LABEL_GAP = 3.0  # FR-18: dimension line to the nearest edge of its label (dims.LABEL_GAP)
+BOX = (-0.25, 1.0)  # a label's box, in text heights about its baseline (FR-21 text, 3.5 mm)
+
+
+def _label_box(t: Text):
+    """The label's rotated box, from its fields: centred on its anchor along the baseline."""
+    assert t.anchor == "middle"
+    w = text_width(t.text, t.size)
+    c, s = math.cos(math.radians(t.angle_deg)), math.sin(math.radians(t.angle_deg))
+    start = (t.at[0] - c * w / 2, t.at[1] - s * w / 2)
+    return pdf_tools.run_quad(start, t.angle_deg, w, t.size)
+
+
+def _centre(quad):
+    return (sum(p[0] for p in quad) / 4, sum(p[1] for p in quad) / 4)
+
+
+def _dot(p, q):
+    return p[0] * q[0] + p[1] * q[1]
+
+
 def test_linear_dim_aligned():
     """FR-18: an aligned dimension: its dimension line is parallel to a-b, as long as a-b,
-    `offset` away on the left of a->b; the label sits beyond it on the same side."""
+    `offset` away on the left of a->b; the label runs along it, beyond it on that side."""
     a, b = (0.0, 0.0), (300.0, 400.0)  # length 500, left normal (-0.8, 0.6)
-    items = linear_dim(a, b, 20.0, "X 500.0")
+    items = linear_dim(a, b, 20.0, "500.0mm")
     longest = max(_lines(items, "dim"), key=lambda ln: math.dist(ln.a, ln.b))
     assert math.dist(longest.a, longest.b) == pytest.approx(500.0, abs=1e-9)
     assert longest.a == pytest.approx((-16.0, 12.0))
     [label] = [i for i in items if isinstance(i, Text)]
-    assert label.text == "X 500.0"
-    xmin, ymin, xmax, ymax = View("t", [label]).bbox()
+    assert label.text == "500.0mm"
+    assert label.angle_deg == pytest.approx(math.degrees(math.atan2(4, 3)))
     # Label box entirely beyond the dimension line (left side), not crossing it.
-    assert all((-0.8 * x + 0.6 * y) > 20.0 for x in (xmin, xmax) for y in (ymin, ymax))
+    assert all(_dot(p, (-0.8, 0.6)) > 20.0 for p in _label_box(label))
+
+
+# (a, b, offset, direction, text, line ends A and B by hand, text angle, label above?)
+# "Above" is the side the text's top faces; a label longer than its span goes on the
+# outer side (away from a and b) instead.
+ALONG_CASES = {
+    "rising, outer side is above": (
+        (0, 0), (300, 400), 20, None, "500.0mm", (-16, 12), (284, 412), 53.130102, True),
+    "falling to the left: turned upright, label between line and feature": (
+        (0, 0), (-300, -400), 20, None, "500.0mm", (16, -12), (-284, -412), 53.130102, True),
+    "vertical up, line to the right: text at 90, label left of the line": (
+        (0, 0), (50, 549.9), -60, (0, 1), "Stack 549.9mm", (60, 0), (60, 549.9), 90.0, True),
+    "vertical down: still 90": (
+        (0, 0), (0, -70), 40, (0, -1), "70.0mm", (40, 0), (40, -70), 90.0, True),
+    "horizontal to the left: 0, not 180": (
+        (0, 0), (-1008.1, 0), 30, (-1, 0), "WB 1008.1mm", (0, -30), (-1008.1, -30), 0.0, True),
+    # 540 long at 107 degrees from +x, offset 45 along its left normal (cos 197, sin 197).
+    "seat tube slope: -73": (
+        (0, 0), (540 * math.cos(math.radians(107)), 540 * math.sin(math.radians(107))), 45,
+        None, "540.0mm",
+        (45 * math.cos(math.radians(197)), 45 * math.sin(math.radians(197))),
+        (540 * math.cos(math.radians(107)) + 45 * math.cos(math.radians(197)),
+         540 * math.sin(math.radians(107)) + 45 * math.sin(math.radians(197))), -73.0, True),
+    "short span, label toward the feature: moves to the outer side": (
+        (0, 0), (10, 0), -15, None, "10.0mm", (0, -15), (10, -15), 0.0, False),
+    "short span, label toward the feature, vertical: moves to the outer side": (
+        (0, 0), (-5, 0), 40, (0, -1), "0.0mm", (40, 0), (40, 0), 90.0, False),
+    "zero span, label already on the outer side: stays there": (
+        (0, 0), (-400, 0), 440, (0, 1), "0.0mm", (-440, 0), (-440, 0), 90.0, True),
+}
+
+
+@pytest.mark.parametrize("case", list(ALONG_CASES))
+def test_linear_dim_text_along_line(case):
+    """FR-18 dimension text and placement: the text runs along the dimension line at its
+    angle turned upright, in (-90, 90] degrees (a vertical dimension has vertical text); its
+    box centre lies on the line's perpendicular bisector, LABEL_GAP + half the box height
+    from the line (0.05 mm), on the side the text's top faces, unless the label is longer
+    than the span and that side is the feature's: then on the other side."""
+    a, b, offset, direction, text, A, B, angle, above = ALONG_CASES[case]
+    items = linear_dim(a, b, offset, text, direction=direction)
+    [label] = [i for i in items if isinstance(i, Text)]
+    assert label.text == text
+    assert label.angle_deg == pytest.approx(angle, abs=1e-4)
+    if math.dist(A, B) > 0:
+        assert any(ln.a == pytest.approx(A, abs=0.01) and ln.b == pytest.approx(B, abs=0.01)
+                   for ln in _lines(items, "dim"))
+    t = math.radians(angle)
+    along, up = (math.cos(t), math.sin(t)), (-math.sin(t), math.cos(t))
+    mid = ((A[0] + B[0]) / 2, (A[1] + B[1]) / 2)
+    centre = _centre(_label_box(label))
+    rel = (centre[0] - mid[0], centre[1] - mid[1])
+    assert _dot(rel, along) == pytest.approx(0, abs=0.05)
+    height = (BOX[1] - BOX[0]) * label.size
+    assert _dot(rel, up) == pytest.approx((1 if above else -1) * (LABEL_GAP + height / 2),
+                                          abs=0.05)
+
+
+@pytest.mark.parametrize("size", [3.5, 7.0])
+def test_along_label_any_size(size):
+    """FR-18, FR-17: the placement holds for any text size: a 7 mm label on a horizontal
+    line has its box centre the label gap + half its own box height above the line's
+    middle, the gap growing with the text (LABEL_GAP at 3.5 mm, twice that at 7 mm)."""
+    label = along_label((0, 0), (100, 0), (1, 0), (0, 1), "100.0mm", size=size)
+    assert label.size == size
+    centre = _centre(_label_box(label))
+    gap = LABEL_GAP * size / 3.5
+    assert centre == pytest.approx((50, gap + (BOX[1] - BOX[0]) * size / 2), abs=1e-9)
+
+
+@pytest.mark.parametrize("deg", [math.nextafter(-90.0, 0.0), math.nextafter(90.0, 180.0),
+                                 -90.0, 90.0, 270.0, -270.0, 1e-10 - 90.0])
+def test_near_vertical_reads_bottom_to_top(deg):
+    """FR-18: a vertical or near-vertical line (within 1e-9 degree, e.g. one ulp off) gives
+    vertical text at exactly 90 degrees, reading bottom to top, never -89.99..."""
+    assert upright(deg) == 90.0
+
+
+def test_near_vertical_dimension():
+    """FR-18: a dimension whose direction is a hair off vertical has text at 90 degrees."""
+    items = linear_dim((0, 0), (0, 70), 40, "70.0mm", direction=(1e-13, -1))
+    [label] = [i for i in items if isinstance(i, Text)]
+    assert label.angle_deg == 90.0
+
+
+@pytest.mark.parametrize("angle", [-90.0, 90.5, 180.0, -135.0])
+def test_text_never_upside_down(angle):
+    """FR-18: text is never upside down: a Text's angle must lie in (-90, 90] degrees."""
+    with pytest.raises(ValueError, match="upright"):
+        Text((0, 0), "1.0mm", angle_deg=angle)
+    assert Text((0, 0), "1.0mm", angle_deg=90.0).angle_deg == 90.0
+
+
+def test_bbox_includes_rotated_text():
+    """FR-21: the bounding box (and so the page size) holds rotated text. "W" (Helvetica
+    0.944 em) at 10 mm, turned 90 degrees from its start: it runs up 9.44 mm, its top
+    faces -x (10 mm) and its descender room +x (2.5 mm)."""
+    box = View("t", [Text((0, 0), "W", size=10, angle_deg=90)]).bbox()
+    assert box == pytest.approx((-10.0, 0.0, 2.5, 9.44), abs=1e-9)
 
 
 def test_linear_dim_direction():
     """FR-18: a horizontal/vertical dimension (stack, reach, WB, BB drop) measures the
     projection on `direction`, with the dimension line along it."""
-    items = linear_dim((0.0, 0.0), (390.0, 550.0), 600.0, "Reach 390.0", direction=(1, 0))
+    items = linear_dim((0.0, 0.0), (390.0, 550.0), 600.0, "Reach 390.0mm", direction=(1, 0))
     dim_lines = [ln for ln in _lines(items, "dim")
                  if ln.a == pytest.approx((0.0, 600.0)) and ln.b == pytest.approx((390.0, 600.0))]
     assert len(dim_lines) == 1
 
 
 def test_angle_dim_and_axle_mark():
-    """FR-18: an angle arc at the vertex with its label outside; axle mark = r 3 mm
-    circle and a 10 mm cross."""
-    items = angle_dim((10.0, 20.0), 108.0, 180.0, 50.0, "HTA 72.0°")
+    """FR-18: an angle arc at the vertex with its label outside, horizontal; axle mark =
+    r 3 mm circle and a 10 mm cross."""
+    items = angle_dim((10.0, 20.0), 108.0, 180.0, 50.0, "72.0°")
     [arc] = [i for i in items if isinstance(i, Arc)]
     assert (arc.centre, arc.r, arc.start_deg, arc.end_deg) == ((10.0, 20.0), 50.0, 108.0, 180.0)
     [label] = [i for i in items if isinstance(i, Text)]
+    assert label.angle_deg == 0  # FR-18: angle labels stay horizontal
     xmin, ymin, xmax, ymax = View("t", [label]).bbox()
     corners = [(x, y) for x in (xmin, xmax) for y in (ymin, ymax)]
     assert min(math.dist(c, (10.0, 20.0)) for c in corners) > 50.0
@@ -154,14 +285,40 @@ def test_angle_dim_and_axle_mark():
 # --- FR-18 labels -----------------------------------------------------------------------
 
 
+def dim_labels(stream) -> dict:
+    """{Dim group tag: its label's text}, read from the page's content stream."""
+    out = {}
+    for tags, text, _, _, _ in pdf_tools.text_runs(stream):
+        tag = next((t for t in reversed(tags) if t.startswith("Dim")), None)
+        if tag is None:
+            continue  # title block and ruler
+        assert tag not in out, tag
+        out[tag] = text
+    return out
+
+
+# FR-18 label text: lengths "<value>mm" with no name where the position says what they
+# are; "Stack", "Reach", "WB" prefixes; angles "<value>°". HW-1's values by hand.
+SIDE_LABELS_HW1 = {
+    "DimSeatAngle": "73.0°", "DimHeadAngle": "72.0°", "DimSeatTube": "540.0mm",
+    "DimTopTube": "550.0mm", "DimHeadTube": "140.0mm", "DimChainstay": "420.0mm",
+    "DimBbDrop": "70.0mm", "DimFork": "370.0mm", "DimRake": "45.0mm",
+    "DimStack": "Stack 549.9mm", "DimReach": "Reach 390.8mm", "DimWheelbase": "WB 1008.1mm",
+}
+# Labels a reader (pdftotext) reads whole: horizontal or vertical text.
+SIDE_READ_WHOLE = ("DimSeatAngle", "DimHeadAngle", "DimBbDrop", "DimStack", "DimReach",
+                   "DimWheelbase")
+
+
 def test_side_labels(hw1):
-    """FR-18: page 1 carries every required dimension and angle with HW-1's values."""
-    _, path, _ = hw1
-    text = pdf_tools.text(path, page=1)
-    for label in ("STA 73.0°", "HTA 72.0°", "ST 540.0", "TT 550.0", "HT 140.0",
-                  "CS 420.0", "BB drop 70.0", "Fork 370.0", "Rake 45.0", "Stack 549.9",
-                  "Reach 390.8", "WB 1008.1"):
-        assert label in text, label
+    """FR-18: page 2 carries every required dimension and angle, labelled exactly as FR-18
+    says, with HW-1's values (from the content stream); the horizontal and vertical ones
+    read so in pdftotext too."""
+    _, path, stream = hw1
+    assert dim_labels(stream) == SIDE_LABELS_HW1
+    text = pdf_tools.text(path, page=2)
+    for tag in SIDE_READ_WHOLE:
+        assert SIDE_LABELS_HW1[tag] in text, tag
 
 
 @pytest.mark.parametrize("ref", PUBLISHED_FRAMES, ids=lambda r: r["name"])
@@ -171,28 +328,167 @@ def test_side_labels_published(ref):
     stack and reach the chart values; WB the solved wheelbase, and the published one
     within 1 mm where the chart gives it."""
     values = CASES[ref["name"]]
-    frame, path, _ = _render(values, "side-" + ref["name"])
-    text = pdf_tools.text(path, page=1)
+    frame, _, stream = _render(values, "side-" + ref["name"])
     v = ref["values"]
-    for label in (f"STA {v['seat_angle']:.1f}°", f"HTA {v['head_angle']:.1f}°",
-                  f"ST {v['seat_tube_length']:.1f}", f"TT {values['top_tube_length']:.1f}",
-                  f"HT {v['head_tube_length']:.1f}",
-                  f"CS {v['chainstay_length']:.1f}", f"BB drop {v['bb_drop']:.1f}",
-                  f"Fork {v['fork_length']:.1f}", f"Rake {v['fork_rake']:.1f}",
-                  f"Stack {ref['stack']:.1f}", f"Reach {ref['reach']:.1f}",
-                  f"WB {frame.numbers['wheelbase']:.1f}"):
-        assert label in text, label
+    assert dim_labels(stream) == {
+        "DimSeatAngle": f"{v['seat_angle']:.1f}°", "DimHeadAngle": f"{v['head_angle']:.1f}°",
+        "DimSeatTube": f"{v['seat_tube_length']:.1f}mm",
+        "DimTopTube": f"{values['top_tube_length']:.1f}mm",
+        "DimHeadTube": f"{v['head_tube_length']:.1f}mm",
+        "DimChainstay": f"{v['chainstay_length']:.1f}mm", "DimBbDrop": f"{v['bb_drop']:.1f}mm",
+        "DimFork": f"{v['fork_length']:.1f}mm", "DimRake": f"{v['fork_rake']:.1f}mm",
+        "DimStack": f"Stack {ref['stack']:.1f}mm", "DimReach": f"Reach {ref['reach']:.1f}mm",
+        "DimWheelbase": f"WB {frame.numbers['wheelbase']:.1f}mm"}
     if "wheelbase" in ref["published"]:
-        wb = float(re.search(r"WB (\d+\.\d)", text)[1])
+        wb = float(re.fullmatch(r"WB (\d+\.\d)mm", dim_labels(stream)["DimWheelbase"])[1])
         assert wb == pytest.approx(ref["published"]["wheelbase"], abs=1.0)
 
 
+# --- FR-18 dimension text along its line, read back from the content stream -----------
+
+TICK = 3.0  # the oblique tick across each end of a dimension line (dims.TICK)
+VERTICAL = {"DimStack", "DimBbDrop", "DimOld", "DimCsDropout", "DimSsDropout", "DimCsBb",
+            "DimSsTop"}
+
+
+def _upright(deg: float) -> float:
+    """An angle turned to (-90, 90] degrees: how text along that line reads upright."""
+    while deg <= -90:
+        deg += 180
+    while deg > 90:
+        deg -= 180
+    return deg
+
+
+def dimension_of(paths, tick: float = TICK):
+    """A linear dimension's line ends A, B and unit direction, and the side (unit normal)
+    its features are on, from its stroked paths: ticks are the `tick` mm segments whose
+    midpoints are the line's ends; the rest, extension lines (or pieces of them, where they
+    are broken behind another label), run from the features to just past the line. Pieces
+    of the dimension line itself lie on A-B. None for an angle dimension (no ticks)."""
+    segs = [pts for pts in paths if len(pts) == 2]
+    ticks = [s for s in segs if math.dist(*s) == pytest.approx(tick, abs=0.01)]
+    if not ticks:
+        return None
+    assert len(ticks) == 2
+    A, B = (((s[0][0] + s[1][0]) / 2, (s[0][1] + s[1][1]) / 2) for s in ticks)
+    ext = [s for s in segs if s not in ticks and math.dist(*s) > 0.01
+           and not (min(math.dist(s[0], A), math.dist(s[0], B)) < 1e-3
+                    and min(math.dist(s[1], A), math.dist(s[1], B)) < 1e-3)]
+    if math.dist(A, B) > 1e-6:
+        u = ((B[0] - A[0]) / math.dist(A, B), (B[1] - A[1]) / math.dist(A, B))
+        ext = [s for s in ext  # not a piece of the dimension line
+               if max(abs((p[0] - A[0]) * u[1] - (p[1] - A[1]) * u[0]) for p in s) > 1e-3]
+    else:  # zero span: the extension lines run square to the dimension line
+        (p, q) = ext[0]
+        u = ((q[1] - p[1]) / math.dist(p, q), -(q[0] - p[0]) / math.dist(p, q))
+    n = (-u[1], u[0])
+    far = [max(s, key=lambda p: abs(_dot((p[0] - A[0], p[1] - A[1]), n))) for s in ext]
+    feature = [_dot((p[0] - A[0], p[1] - A[1]), n) for p in far]
+    assert feature and (all(f > 0 for f in feature) or all(f < 0 for f in feature))
+    sign = 1 if feature[0] > 0 else -1
+    return A, B, u, (sign * n[0], sign * n[1])
+
+
+def check_dimension_text(stream) -> int:
+    """FR-18: every linear dimension's label (in its Dim group) runs at its line's angle
+    turned upright (0.01 degree), vertical dimensions at 90; its box centre is on the line's
+    perpendicular bisector, the label gap + half the box height from the line (0.05 mm), on
+    the side the text's top faces, or, when the label is longer than the span and that
+    side holds the features, on the other side. Angle labels are horizontal. Returns the
+    number of linear dimensions checked.
+
+    Ticks and the label gap are TICK and LABEL_GAP for 3.5 mm text and grow with the text
+    (FR-17), so on any page they are read from the label's own size."""
+    groups: dict = {}
+    for tags, _, _, pts in pdf_tools.stroked_paths(stream):
+        tag = next((t for t in reversed(tags) if t.startswith("Dim")), None)
+        if tag:
+            groups.setdefault(tag, []).append(pts)
+    checked = 0
+    for tags, text, size, origin, angle in pdf_tools.text_runs(stream):
+        tag = next((t for t in reversed(tags) if t.startswith("Dim")), None)
+        if tag is None:
+            continue  # title block and ruler
+        k = size / 3.5  # FR-17: ticks and gaps grow with the text
+        tick, gap = TICK * k, LABEL_GAP * k
+        dim = dimension_of(groups.get(tag, []), tick)  # a flat stay's angle: a label only
+        if dim is None:
+            assert tag.endswith("Angle"), tag
+            assert angle == pytest.approx(0, abs=1e-9), tag
+            continue
+        A, B, u, feature = dim
+        line_angle = _upright(math.degrees(math.atan2(u[1], u[0])))
+        assert -90 < angle <= 90, tag
+        assert angle == pytest.approx(line_angle, abs=0.01), tag
+        if tag in VERTICAL:
+            assert angle == pytest.approx(90, abs=1e-9), tag
+        w = text_width(text, size)
+        centre = _centre(pdf_tools.run_quad(origin, angle, w, size))
+        mid = ((A[0] + B[0]) / 2, (A[1] + B[1]) / 2)
+        rel = (centre[0] - mid[0], centre[1] - mid[1])
+        t = math.radians(angle)
+        along, up = (math.cos(t), math.sin(t)), (-math.sin(t), math.cos(t))
+        assert _dot(rel, along) == pytest.approx(0, abs=0.05), tag
+        away = (gap + (BOX[1] - BOX[0]) * size / 2)
+        moves = w > math.dist(A, B) and _dot(up, feature) > 0
+        assert _dot(rel, up) == pytest.approx(-away if moves else away, abs=0.05), tag
+        checked += 1
+    return checked
+
+
+@pytest.mark.parametrize("name", list(CASES))
+def test_chainstay_dimension_clear_of_bb_line(name):
+    """FR-18 placement: the chainstay dimension line is at least 40 mm from the chainstay's
+    centre line (both ends), and its label's top is at least 3 mm below BB height, clear of
+    the BB drop dimension's extension line, which runs back from the BB at that height."""
+    _, _, stream = _render(CASES[name], "side-" + name)
+    A, B, _, _ = dimension_of([pts for tags, _, _, pts in _paths(stream)
+                               if "DimChainstay" in tags])
+    [(_, _, _, stay)] = _tagged(stream, "CentreChainstay")
+    (x0, y0), (x1, y1) = stay[0], stay[-1]
+    length = math.dist(stay[0], stay[-1])
+    n = (-(y1 - y0) / length, (x1 - x0) / length)
+    for end in (A, B):
+        assert abs(_dot((end[0] - x0, end[1] - y0), n)) >= 40.0 - 1e-3, end
+    _, bb_y = _bb_on_page(stream)
+    [(_, top)] = [(t, max(y for _, y in quad)) for t, quad in label_quads(stream, shrink=0)
+                  if t == dim_labels(stream)["DimChainstay"]]
+    assert top <= bb_y - 3.0 + 1e-3
+
+
+@pytest.mark.parametrize("name", list(CASES))
+def test_side_dimension_text_along_line(name):
+    """FR-18 dimension text and placement on page 2, for every case (check_dimension_text):
+    all ten linear dimensions are checked."""
+    _, _, stream = _render(CASES[name], "side-" + name)
+    assert check_dimension_text(stream) == 10
+
+
+def test_vertical_label_where_a_reader_finds_it(hw1):
+    """FR-18, FR-21: a reader (pdftotext -bbox) finds the vertical Stack label left of its
+    dimension line, between LABEL_GAP and LABEL_GAP + its box height from it, and centred
+    on the line's middle (0.5 mm)."""
+    _, path, stream = hw1
+    [(A, B, _, _)] = [dimension_of([pts for tags, _, _, pts in pdf_tools.stroked_paths(stream)
+                                  if "DimStack" in tags])]
+    words = [box for w, box in pdf_tools.word_quads(path, page=2, shrink=0)
+             if w in ("Stack", "549.9mm")
+             and box[2][1] - box[0][1] > box[2][0] - box[0][0]]  # read as vertical text
+    assert len(words) == 2
+    xs = [p[0] for box in words for p in box]
+    ys = [p[1] for box in words for p in box]
+    assert A[0] == pytest.approx(B[0], abs=1e-6)
+    assert A[0] - (LABEL_GAP + 1.25 * 3.5) - 0.2 <= min(xs) and max(xs) <= A[0] - LABEL_GAP
+    assert (min(ys) + max(ys)) / 2 == pytest.approx((A[1] + B[1]) / 2, abs=0.5)
+
+
 def test_title_block(hw1):
-    """FR-20: page 1 has the title block (name, date, layout, version, derived numbers),
-    the ruler note, and the sheet is a valid two-page PDF (FR-17)."""
+    """FR-20: page 2 has the title block (name, date, layout, version, derived numbers),
+    the ruler note, and the sheet is a valid three-page PDF (FR-17)."""
     _, path, _ = hw1
-    check_pdf(path, 2)
-    text = pdf_tools.text(path, page=1)
+    check_pdf(path, 3)
+    text = pdf_tools.text(path, page=2)
     for s in ("HW-1", f"Date: {TODAY}", "Layout: diamond", f"Version: {__version__}",
               "Print at 100 % / actual size", "Trail", "63.2", "Front centre", "598.1"):
         assert s in text, s
@@ -203,7 +499,7 @@ def test_title_block_3d_stay_lengths(hw1):
     tube lengths and say so, so they cannot be confused with the mid-plane CS and Fork
     dimensions on the drawing (HW-1: CS 420.0 vs chainstay tube 421.9)."""
     _, path, _ = hw1
-    text = pdf_tools.text(path, page=1)
+    text = pdf_tools.text(path, page=2)
     for label, value in (("Chainstay tube, true 3D", "421.9"),
                          ("Seat stay tube, true 3D", f"{HW1['seat_stay_length_3d']:.1f}"),
                          ("Fork blade tube, true 3D", "370.3")):
@@ -216,7 +512,7 @@ def test_title_block_one_down_tube_row(hw1):
     """FR-20, PRD 5.3: the down tube appears once, as "Down tube length"
     with down_tube_length (HW-1 hand value 615.402), not again as "Down tube c-c"."""
     _, path, _ = hw1
-    text = pdf_tools.text(path, page=1)
+    text = pdf_tools.text(path, page=2)
     assert len(re.findall(r"Down tube length\s+615\.4", text)) == 1
     assert text.count("Down tube") == 1
 
@@ -277,8 +573,8 @@ def test_hellenic_side(hw2):
     """FR-18, PRD 5.4: HW-2 renders and its seat stay centre line ends at the hand-worked
     Hellenic junction (on the top tube), not on the seat tube."""
     _, path, stream = hw2
-    check_pdf(path, 2)
-    assert "Layout: hellenic" in pdf_tools.text(path, page=1)
+    check_pdf(path, 3)
+    assert "Layout: hellenic" in pdf_tools.text(path, page=2)
     bx, by = _bb_on_page(stream)
     jx, jz = HW2["seat_stay_junction"]
     [(_, _, _, pts)] = _tagged(stream, "CentreSeatStay")
@@ -339,7 +635,7 @@ def test_axle_marks(hw1):
 
 
 def test_no_wheels(hw1):
-    """FR-18, FR-4: no wheels drawn: no circle on page 1 has a radius over 50 mm."""
+    """FR-18, FR-4: no wheels drawn: no circle on page 2 has a radius over 50 mm."""
     _, _, stream = hw1
     circles = _circles(stream)
     assert circles  # the check is not vacuous: axle marks and BB shell are circles
@@ -368,8 +664,9 @@ def test_line_weights(hw1):
 _overlap = pdf_tools.overlap
 
 
-def _tube_quads(frame, values, origin):
-    """Side-view body of every tube (centre line +- OD/2) on the page, mm."""
+def _tube_quads(frame, values, origin, k: float = 1.0):
+    """Side-view body of every tube (centre line +- OD/2) on the page, mm, for a drawing
+    at scale k (1/N on the overview) whose BB is at `origin`."""
     n = frame.nodes
     bodies = [("st_tt", "tt_ht", "top_tube_od"), ("bb", "dt_ht", "down_tube_od"),
               ("bb", "seat_tube_top", "seat_tube_od"),
@@ -384,20 +681,78 @@ def _tube_quads(frame, values, origin):
         if length == 0:  # e.g. no steerer above the head tube
             continue
         nx, nz = -(bz - az) / length * values[od] / 2, (bx - ax) / length * values[od] / 2
-        quads.append([(origin[0] + x, origin[1] + z) for x, z in (
+        quads.append([(origin[0] + k * x, origin[1] + k * z) for x, z in (
             (ax + nx, az + nz), (bx + nx, bz + nz), (bx - nx, bz - nz), (ax - nx, az - nz))])
     r = values["bb_shell_od"] / 2  # BB shell as its bounding square
-    quads.append([(origin[0] + x, origin[1] + z) for x, z in ((-r, -r), (r, -r), (r, r), (-r, r))])
+    quads.append([(origin[0] + k * x, origin[1] + k * z)
+                  for x, z in ((-r, -r), (r, -r), (r, r), (-r, r))])
     return quads
+
+
+def label_quads(stream, shrink: float = 0.2) -> list:
+    """(text, box corners in mm) of every text run on the page: its box along its baseline,
+    from the content stream's text position and angle, as long as its Helvetica advance
+    width (primitives.text_width, which test_pdf checks against pdftotext), shrunk by
+    `shrink` mm. Poppler's word boxes do not serve: it splits slanted text into pieces."""
+    return [(text, pdf_tools.run_quad(origin, angle, text_width(text, size), size, shrink))
+            for _, text, size, origin, angle in pdf_tools.text_runs(stream)]
+
+
+DIM_WIDTH_PT = 0.18 * PT  # FR-21: dimension style
+
+
+def check_breaks(stream, clear: float = 1.0) -> int:
+    """FR-18: no dimension-style path (dimension, extension and tick lines, angle arcs and
+    rays, axle marks: 0.18 mm wide) passes through the box of another group's label (group:
+    the outermost marked-content tag; the title block has none), grown by `clear` mm on
+    every side. Returns the number of dimension-style paths checked."""
+    labels = [(tags[0] if tags else None, text,
+               pdf_tools.run_quad(origin, angle, text_width(text, size), size, -clear))
+              for tags, text, size, origin, angle in pdf_tools.text_runs(stream)]
+    checked = 0
+    for tags, width, closed, pts in pdf_tools.stroked_paths(stream):
+        if abs(width - DIM_WIDTH_PT) > 1e-3:
+            continue
+        group = tags[0] if tags else None
+        segs = list(zip(pts, pts[1:] + (pts[:1] if closed else [])))
+        for label_group, text, quad in labels:
+            if label_group != group:
+                for seg in segs:
+                    assert not pdf_tools.overlap(quad, list(seg)), (text, tags)
+        checked += 1
+    return checked
+
+
+def test_break_dim_lines():
+    """FR-18: a dimension or extension line is broken where it would pass behind another
+    group's label, leaving BREAK_CLEAR (1.2 mm at 3.5 mm text, scaled with the text) clear
+    around the label's box; a line of the label's own group, and outlines and centre lines,
+    are never broken."""
+    label = Text((50, 0), "WB", anchor="middle")  # box x 46.5..53.5, y -0.875..3.5
+    x0, x1 = 50 - text_width("WB") / 2 - 1.2, 50 + text_width("WB") / 2 + 1.2
+    across = [Line((0, 1), (100, 1), style) for style in ("dim", "centre", "outline")]
+    own = Marked("DimC", [Line((0, 21), (100, 21), "dim"), Text((50, 20), "WB", anchor="middle")])
+    broken = break_dim_lines([Marked("DimA", [label]), Marked("DimB", across), own])
+    assert broken[0] == Marked("DimA", [label])
+    assert broken[1].items == (Line((0, 1), (x0, 1), "dim"), Line((x1, 1), (100, 1), "dim"),
+                               *across[1:])
+    assert [ln.a[0] for ln in broken[1].items[:2]] == pytest.approx([0, x1], abs=1e-9)
+    assert [ln.b[0] for ln in broken[1].items[:2]] == pytest.approx([x0, 100], abs=1e-9)
+    assert broken[2] == own  # its line runs through its own label only: not broken
+    big = Text((50, 0), "WB", size=7.0, anchor="middle")  # twice the text: twice the clear
+    [piece, _] = break_dim_lines([Marked("DimA", [big]),
+                                  Marked("DimB", [Line((0, 1), (100, 1), "dim")])])[1].items
+    assert piece.b[0] == pytest.approx(50 - text_width("WB", 7.0) / 2 - 2.4, abs=1e-9)
 
 
 @pytest.mark.parametrize("name", list(CASES))
 def test_text_clear(name):
-    """FR-18 legibility: no word on page 1 overlaps another word, a tube
-    body, or any drawn line (Poppler's word boxes, shrunk 0.2 mm, vs the content stream)."""
+    """FR-18 legibility: no label or other text on page 2 overlaps another, a tube body, or
+    any drawn line (the texts' rotated boxes, shrunk 0.2 mm, vs the content stream). This
+    is the 3.5 mm collision guard for rotated labels."""
     values = CASES[name]
-    frame, path, stream = _render(values, "side-" + name)
-    words = pdf_tools.word_quads(path, page=1)
+    frame, _, stream = _render(values, "side-" + name)
+    words = label_quads(stream)
     for i, (wa, a) in enumerate(words):
         for wb, b in words[i + 1:]:
             assert not _overlap(a, b), (wa, wb)
@@ -408,3 +763,11 @@ def test_text_clear(name):
             segs = list(zip(pts, pts[1:] + (pts[:1] if closed else [])))
             for seg in segs:
                 assert not _overlap(box, list(seg)), (word, tags)
+
+
+@pytest.mark.parametrize("name", list(CASES))
+def test_side_lines_break_behind_labels(name):
+    """FR-18: on page 2 no dimension or extension line passes behind another dimension's
+    label: each is broken there, leaving at least 1 mm clear around the label's box."""
+    _, _, stream = _render(CASES[name], "side-" + name)
+    assert check_breaks(stream) > 30

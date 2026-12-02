@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Reagen Ward
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 """Side-view solver: builder dimensions to a solved frame (PRD 5.3).
 
 Coordinates per PRD 5.1: origin at the BB centre, x forward, z up, mid-plane y = 0.
