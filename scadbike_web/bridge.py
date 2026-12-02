@@ -11,14 +11,17 @@ made or written), that exception propagates and the worker's evaluation reports 
 traceback (FR-32).
 
 Requests: {"op", "id", ...}
-  update  {"values"}           -> {"numbers_text", "problems", "side_svg", "rear_svg"}
+  update  {"values"}           -> {"numbers_text", "problems", "warnings", "side_svg",
+                                   "rear_svg"}
   pdf     {"values", "today"}  -> {"file"}  (PDF written to out_dir)
   stl     {"values"}           -> {"file"}  (STL written to out_dir)
   save    {"values"}           -> {"file"}  (design JSON written to out_dir)
   load    {"text"}             -> {"values"}
 Invalid input gives {"ok": false, "problems": [...]}; update still answers ok, with
-the problems and no drawings. A design whose PDF page would be too large (FR-21) is a
-problem with the design too, worded as the command line words it (FR-16).
+the problems and no drawings. An update's "warnings" are the frame's design warnings, as
+their messages (FR-5): a warned design is valid, so it has its drawings; [] without a
+frame. A design whose PDF page would be too large (FR-21) is a problem with the design
+too, worded as the command line words it (FR-16).
 """
 
 import json
@@ -61,7 +64,8 @@ def _update(req, out):
     side_svg = rear_svg = None
     if not problems:
         side_svg, rear_svg = _svgs(frame, values)
-    return {"ok": True, "numbers_text": text, "problems": problems,
+    warnings = [w.message for w in frame.warnings] if frame is not None else []
+    return {"ok": True, "numbers_text": text, "problems": problems, "warnings": warnings,
             "side_svg": side_svg, "rear_svg": rear_svg}
 
 

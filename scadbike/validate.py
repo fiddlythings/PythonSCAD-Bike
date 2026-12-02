@@ -5,10 +5,10 @@
 
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from scadbike.dropouts import plate_faces
-from scadbike.model import Frame, SolveError, Vec3
+from scadbike.model import DesignWarning, Frame, SolveError, Vec3
 from scadbike.params import PARAMS, by_name
 from scadbike.solve import solve
 
@@ -80,12 +80,6 @@ def validate(values: dict) -> list[Problem]:
             problems.append(Problem(
                 (wall, od), f"{by_name(wall).label} must be less than half the outside "
                             f"diameter ({wall}, {od})."))
-    if not bad.intersection(("cs_spacing_bb", "bb_shell_width")) and \
-            values["cs_spacing_bb"] > values["bb_shell_width"]:
-        problems.append(Problem(
-            ("cs_spacing_bb", "bb_shell_width"),
-            "Chainstay spacing at the BB must not exceed the BB shell width "
-            "(cs_spacing_bb, bb_shell_width)."))
     problems += _head_tube_joints(values, bad)
     problems += _stay_ends(values, bad)
     problems += _stay_tops(values, bad)
@@ -234,8 +228,23 @@ def segment_distance(p0: Vec3, p1: Vec3, q0: Vec3, q1: Vec3) -> float:
     return math.dist([x + s * y for x, y in zip(p0, d1)], [x + t * y for x, y in zip(q0, d2)])
 
 
+# The PDF title block has one warning row (pdf/page.py; FR-21's frame is 45 mm), and more
+# warnings than that is an error. Adding a second warning rule here means extending the
+# title block in the same change (PRD FR-5: every warning shows in the title block).
+def _design_warnings(values: dict) -> tuple[DesignWarning, ...]:
+    """What is not invalid, but warned (FR-5), for valid values: chainstays that overhang
+    the BB shell faces, by -cs_inset_bb (the solved spacing gives exactly that inset, PRD
+    5.4). Exactly flush (inset 0) is no overhang."""
+    inset = values["cs_inset_bb"]
+    if inset >= 0:
+        return ()
+    return (DesignWarning(("cs_inset_bb",), f"Chainstays overhang the BB shell faces by "
+                                            f"{-inset:.2f} mm (cs_inset_bb)."),)
+
+
 def check(values: dict) -> tuple[Frame | None, list[Problem]]:
-    """Validate, solve and run post-solve checks; Frame is None if any problem exists."""
+    """Validate, solve and run post-solve checks; Frame is None if any problem exists.
+    A valid frame carries its design warnings (FR-5)."""
     problems = validate(values)
     if problems:
         return None, problems
@@ -244,4 +253,6 @@ def check(values: dict) -> tuple[Frame | None, list[Problem]]:
     except SolveError as err:
         return None, [Problem(tuple(err.params), str(err))]
     problems = _post_solve(values, frame)
-    return (None if problems else frame), problems
+    if problems:
+        return None, problems
+    return replace(frame, warnings=_design_warnings(values)), []

@@ -26,7 +26,7 @@ from scadbike.drawing.dims import (
     upright,
 )
 from scadbike.drawing.primitives import Arc, Circle, Line, Marked, Text, View, text_width
-from scadbike.drawing.sheet import make_pdf
+from scadbike.drawing.sheet import make_pdf, title_numbers
 from scadbike.outputs import check_pdf
 from scadbike.solve import solve
 
@@ -506,6 +506,19 @@ def test_title_block_3d_stay_lengths(hw1):
         assert re.search(re.escape(label) + r"\s+" + re.escape(value), text), label
     for ambiguous in ("Chainstay length", "Seat stay length", "Fork blade length"):
         assert ambiguous not in text, ambiguous
+
+
+def test_title_block_chainstay_spacing_at_bb(hw1):
+    """PRD 5.3, FR-20: the derived chainstay spacing at the BB is in the title block as
+    "Chainstay spacing at BB", right after the chainstay tube length (HW-1 hand value
+    47.992, from cs_inset_bb -2.98)."""
+    _, path, _ = hw1
+    text = pdf_tools.text(path, page=2)
+    assert re.search(r"Chainstay spacing at BB\s+" + re.escape(f"{HW1['cs_spacing_bb']:.1f}"),
+                     text)
+    labels = list(title_numbers(solve(HW1["values"]).numbers))
+    assert labels.index("Chainstay spacing at BB") == labels.index(
+        "Chainstay tube, true 3D") + 1
 
 
 def test_title_block_one_down_tube_row(hw1):

@@ -26,10 +26,11 @@ class Param:
     step: float | None
     group: str
     choices: tuple[str, ...] | None = None
+    hint: str | None = None  # shown after the label and unit, e.g. what a sign means
 
 
-def _mm(name, label, default, lo, hi, group):
-    return Param(name, label, "mm", float(default), lo, hi, STEP, group)
+def _mm(name, label, default, lo, hi, group, hint=None):
+    return Param(name, label, "mm", float(default), lo, hi, STEP, group, hint=hint)
 
 
 def _deg(name, label, default, group):
@@ -81,7 +82,9 @@ PARAMS: tuple[Param, ...] = (
     _mm("seat_stay_offset", "Diamond seat stay offset", 25, 0, 300, "Rear triangle"),
     _mm("hellenic_offset", "Hellenic seat stay offset", 120, 0, 300, "Rear triangle"),
     _mm("rear_old", "Rear O.L.D.", 135, 90, 200, "Rear triangle"),
-    _mm("cs_spacing_bb", "Chainstay spacing at BB", 48, 10, 120, "Rear triangle"),
+    # FR-5, PRD 5.4: the chainstay centre spacing at the BB is derived from this inset.
+    _mm("cs_inset_bb", "Chainstay inset at BB shell face", 0.5, -20, 30, "Rear triangle",
+        hint="positive: inside the shell face; negative: overhang"),
     _mm("cs_spacing_dropout", "Chainstay spacing at dropout", 141, 60, 200,
         "Rear triangle"),
     _mm("ss_spacing_dropout", "Seat stay spacing at dropout", 141, 60, 200,

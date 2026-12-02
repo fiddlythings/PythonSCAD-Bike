@@ -16,7 +16,7 @@ from scadbike.params import PARAMS, defaults
 def _doc(**changes):
     values = defaults()
     values.update(changes)
-    return {"format_version": 1, "values": values}
+    return {"format_version": design_io.FORMAT_VERSION, "values": values}
 
 
 def _problems(doc):
@@ -47,7 +47,7 @@ def test_json_shape():
     """FR-13: the file carries a format version and a values object, sorted, indented."""
     text = design_io.to_json(defaults())
     doc = json.loads(text)
-    assert doc["format_version"] == 1 == design_io.FORMAT_VERSION
+    assert doc["format_version"] == 2 == design_io.FORMAT_VERSION
     assert doc["values"] == defaults()
     assert list(doc["values"]) == sorted(doc["values"])
     assert text.startswith('{\n  "format_version"')
@@ -139,9 +139,23 @@ def test_decimal_problems_skip_non_numbers():
 def test_wrong_version():
     """FR-13: an unsupported format version is reported."""
     doc = _doc()
-    doc["format_version"] = 2
+    doc["format_version"] = 3
     problems = _problems(doc)
-    assert len(problems) == 1 and "format_version" in problems[0]
+    assert problems == ["format_version: expected 2, got 3"]
+
+
+def test_version_1_refused():
+    """FR-13, FR-5: a version-1 file (the chainstay spacing at the BB as an input, no inset)
+    is refused with the message naming the version, and is never read with the default
+    inset. A version-2 file carrying the old input reports it as an unknown key."""
+    old = defaults()
+    del old["cs_inset_bb"]
+    old["cs_spacing_bb"] = 48.0
+    problems = _problems({"format_version": 1, "values": old})
+    assert problems[0] == "format_version: expected 2, got 1"
+    assert sum("format_version" in p for p in problems) == 1
+    current = _doc(cs_spacing_bb=48.0)
+    assert _problems(current) == ["cs_spacing_bb: unknown key"]
 
 
 def test_unknown_top_level_key():
@@ -152,9 +166,9 @@ def test_unknown_top_level_key():
     assert len(problems) == 1 and "junk" in problems[0]
 
 
-@pytest.mark.parametrize("version", [True, 1.0])
+@pytest.mark.parametrize("version", [True, 2.0, "2"])
 def test_version_must_be_exact_int(version):
-    """FR-13: format_version true or 1.0 is not the integer 1."""
+    """FR-13: format_version true, 2.0 or "2" is not the integer 2."""
     doc = _doc()
     doc["format_version"] = version
     problems = _problems(doc)
@@ -164,7 +178,7 @@ def test_version_must_be_exact_int(version):
 def test_all_problems_reported_together():
     """FR-13: five different faults in one file yield five named problems."""
     doc = _doc(head_angle="steep")
-    doc["format_version"] = 2
+    doc["format_version"] = 1
     doc["values"]["wibble"] = 1
     del doc["values"]["bb_drop"]
     doc["values"]["seat_angle"] = float("nan")

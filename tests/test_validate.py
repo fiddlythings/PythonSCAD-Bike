@@ -3,8 +3,11 @@
 
 """Validation and error reporting (PRD FR-5, FR-15c)."""
 
+import math
+
 import pytest
 
+from scadbike.bb_joint import INSET_PARAMS
 from scadbike.model import Frame
 from scadbike.params import PARAMS, defaults
 from scadbike.validate import Problem, check, safe_name, segment_distance, validate
@@ -190,9 +193,57 @@ def test_stay_top_defaults_overlap():
         assert len(problems) == 1 and "ss_spacing_top" in problems[0].params
 
 
-def test_chainstay_spacing_exceeds_bb_shell():
-    """FR-5: chainstay spacing at the BB exceeding the shell width is invalid."""
-    _assert_names(_problems(cs_spacing_bb=70), "cs_spacing_bb", "bb_shell_width")
+# PRD 5.4, FR-5: the inputs each chainstay-joint refusal names. An inset out of reach
+# depends on the chainstays' splay, set by their length and the BB drop. A chainstay at
+# least as wide as the shell involves only the two ODs.
+REACH_PARAMS = INSET_PARAMS + ("chainstay_length", "bb_drop")
+WIDE_PARAMS = ("chainstay_od", "bb_shell_od")
+
+
+def test_unreachable_inset_is_a_problem():
+    """FR-5, PRD 5.4: an inset no chainstay spacing reaches (30 mm inside the faces with the
+    defaults: more than where the chainstays touch) is a problem naming the inset inputs
+    and the inputs that set the chainstays' splay, not an exception. The message carries the
+    names, so every front end shows them."""
+    problems = _problems(cs_inset_bb=30)
+    _only(problems, *REACH_PARAMS)
+    assert "out of reach" in problems[0].message
+    assert problems[0].message.endswith(f"({', '.join(REACH_PARAMS)}).")
+
+
+def test_wide_chainstay_is_a_problem():
+    """FR-5, PRD 5.4: a chainstay at least as wide as the BB shell (40 on the default 38)
+    has no defined joint on it: one problem, naming only the chainstay's and the shell's
+    ODs, in its message too."""
+    problems = _problems(chainstay_od=40)
+    _only(problems, *WIDE_PARAMS)
+    assert "at least as wide as the BB shell" in problems[0].message
+    assert problems[0].message.endswith("(chainstay_od, bb_shell_od).")
+
+
+@pytest.mark.parametrize("bb_shell_od", [20, 38, 60])
+@pytest.mark.parametrize("bb_shell_width", [60, 120])
+@pytest.mark.parametrize("chainstay_od", [10, 60])
+@pytest.mark.parametrize("cs_inset_bb", [-20, 0, 30])
+def test_inset_extremes_never_crash(cs_inset_bb, chainstay_od, bb_shell_width, bb_shell_od):
+    """FR-5, PRD 5.4: with the inset, chainstay OD and the shell's width and OD at their
+    range ends (the OD also at its default), check() gives a frame or problems naming the
+    inputs involved, never an exception or a NaN. Every refusal met is one of the two
+    expected kinds: an unreachable inset, naming REACH_PARAMS, or a chainstay too wide,
+    naming WIDE_PARAMS. Any other refusal fails."""
+    values = dict(defaults(), cs_inset_bb=float(cs_inset_bb), chainstay_od=float(chainstay_od),
+                  bb_shell_width=float(bb_shell_width), bb_shell_od=float(bb_shell_od))
+    frame, problems = check(values)
+    assert (frame is None) == bool(problems)
+    if frame is not None:
+        assert all(math.isfinite(x) for x in frame.numbers.values())
+        assert all(math.isfinite(c) for node in frame.nodes.values() for c in node)
+    for p in problems:
+        if "out of reach" in p.message:
+            assert p.params == REACH_PARAMS, p
+        else:
+            assert "at least as wide" in p.message, p
+            assert p.params == WIDE_PARAMS, p
 
 
 def test_front_axle_too_close_to_bb():

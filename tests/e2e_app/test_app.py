@@ -25,14 +25,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # tests/: data, pd
 
 import pdf_tools
 from data.reference_frames import HW1, HW2
-from harness import REPO, AppSession, copy_design, last_run_lines, parse_numbers
+from harness import (
+    REPO,
+    AppSession,
+    copy_design,
+    last_run_lines,
+    parse_numbers,
+    warning_lines,
+)
 
 from scadbike import design_io
 from scadbike.outputs import check_pdf
 from scadbike.params import PARAMS, defaults
 from scadbike.validate import check, safe_name
 from scadbike_3d.stl import check_stl
-from scadbike_app.dock import INVALID_HEADING, numbers_text
+from scadbike_app.dock import INVALID_HEADING, numbers_text, warnings_text
 
 pytestmark = pytest.mark.app
 
@@ -66,6 +73,13 @@ def expected_numbers(values: dict) -> dict[str, float]:
     frame, problems = check(values)
     assert not problems, problems  # the test's own data must be valid
     return parse_numbers(numbers_text(frame, []))
+
+
+def expected_warnings(values: dict) -> list[str]:
+    """The numbers dock's warning lines for `values`, computed by the core (FR-5)."""
+    frame, problems = check(values)
+    assert not problems, problems
+    return warnings_text(frame).splitlines()
 
 
 def assert_numbers(shown: dict[str, float], values: dict):
@@ -181,22 +195,33 @@ def test_every_parameter_through_panel(out):
 
 def test_both_layouts(out):
     """FR-2, FR-6 (PRD 7 both layouts): the defaults' dock equals the core's numbers;
-    with HW-1's O.L.D. and stay spacings typed in (rear_old 123, front_old 94, spacings
-    129: the note on O.L.D. in specs/reference-frames.md) the dock shows HW-1's seat stay
-    tube length; choosing Hellenic in the panel changes it to HW-2's hand-worked 580.7 mm,
-    and every number equals the core's for HW-2."""
+    with every input in which HW-1 differs from the defaults typed in (rear_old 123,
+    front_old 94, stay dropout spacings 129: the note on O.L.D. in
+    specs/reference-frames.md; and FR-5's chainstay inset, -2.98, a negative number) the
+    dock shows HW-1's numbers and seat stay tube length, then FR-5's warning that the
+    chainstays overhang the BB shell faces by 2.98 mm (the defaults have none); choosing
+    Hellenic in the panel changes it to HW-2's hand-worked 580.7 mm, every number equals
+    the core's for HW-2, and the warning stays the same."""
+    typed = [p.name for p in PARAMS if HW1["values"][p.name] != defaults()[p.name]]
+    assert typed == ["front_old", "rear_old", "cs_inset_bb", "cs_spacing_dropout",
+                     "ss_spacing_dropout"]
+    overhang = ["Warning: Chainstays overhang the BB shell faces by 2.98 mm (cs_inset_bb)."]
     with session(out) as app:
         assert_numbers(app.numbers(), defaults())
-        for name in ("rear_old", "front_old", "cs_spacing_dropout", "ss_spacing_dropout"):
+        assert warning_lines(app.census()["text"]) == expected_warnings(defaults()) == []
+        for name in typed:
             app.set_number(name, HW1["values"][name])
         assert_numbers(app.numbers(), HW1["values"])
         assert app.numbers()[SEAT_STAY] == round(HW1["seat_stay_length_3d"], 1)
+        assert warning_lines(app.census()["text"]) == expected_warnings(HW1["values"]) \
+            == overhang
         layout = next(p for p in PARAMS if p.name == "layout")
         c = app.choose("layout", options(layout), "Hellenic")
         app.screenshot("hellenic")
         numbers = parse_numbers(c["text"])
         assert numbers[SEAT_STAY] == round(HW2["seat_stay_length_3d"], 1) == 580.7
         assert_numbers(numbers, HW2["values"])
+        assert warning_lines(c["text"]) == expected_warnings(HW2["values"]) == overhang
 
 
 def test_render_writes_outputs(out):

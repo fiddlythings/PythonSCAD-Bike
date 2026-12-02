@@ -1,5 +1,5 @@
 {
-  "format_version": 1,
+  "format_version": 2,
   "values": {
     "bb_drop": 70.0,
     "bb_shell_od": 38.0,
@@ -7,7 +7,7 @@
     "chainstay_length": 420.0,
     "chainstay_od": 22.2,
     "chainstay_wall": 0.8,
-    "cs_spacing_bb": 48.0,
+    "cs_inset_bb": 0.5,
     "cs_spacing_dropout": 141.0,
     "design_name": "Example diamond",
     "down_tube_head_offset": 30.0,

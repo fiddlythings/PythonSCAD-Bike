@@ -1,7 +1,7 @@
 # Copyright (C) 2026 Reagen Ward
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-"""Design files: JSON of the form {"format_version": 1, "values": {...}} (FR-13).
+"""Design files: JSON of the form {"format_version": 2, "values": {...}} (FR-13).
 
 This module checks a file's structure and types only: its keys, the format version, and
 that each value is text or a finite number as its parameter needs (true and false are not
@@ -18,7 +18,7 @@ from pathlib import Path
 from scadbike.outputs import write_checked
 from scadbike.params import PARAMS, Param, by_name
 
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2  # FR-13: 2 replaced cs_spacing_bb with cs_inset_bb (FR-5)
 MAX_DECIMALS = 2  # FR-15b: step 0.01 is the precision a design carries
 
 

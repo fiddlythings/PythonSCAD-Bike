@@ -154,9 +154,10 @@ Exit codes:
 
 ### Design files
 
-A design file is JSON: `{"format_version": 1, "values": {...}}`, with every
-input named in `values` (no more, no fewer). The easiest way to get one is to
-press F6 in the app. To start from the defaults instead:
+A design file is JSON: `{"format_version": 2, "values": {...}}`, with every
+input named in `values` (no more, no fewer). A file with another format
+version is refused. The easiest way to get one is to press F6 in the app. To
+start from the defaults instead:
 
 ```
 python -c "from pathlib import Path; from scadbike import design_io, params; design_io.save(Path('my_frame.scadbike.json'), params.defaults())"
@@ -179,6 +180,20 @@ All lengths are in mm and all angles in degrees, with two-decimal precision
 (the panel steps by 0.01). The full list of inputs with their meaning,
 defaults and ranges is in `specs/PRD.md`, section 5.2; the derived numbers are
 defined in section 5.3.
+
+The chainstays meet the BB shell where you set them with "Chainstay inset at
+BB shell face" (`cs_inset_bb`): how far each chainstay's joint on the shell
+lies inside the shell's end face, at its outermost point. Positive is inside
+the face; negative means the chainstay overhangs the face by that much. The
+default, 0.5 mm, sits just inside. The chainstays' centre spacing at the BB
+follows from the inset and is shown with the derived numbers as "Chainstay
+spacing at BB".
+
+A design can be valid and still carry a warning. Today there is one: a
+negative inset gives "Warning: Chainstays overhang the BB shell faces by ...
+mm (cs_inset_bb)." It shows in the PDF's title block, in the app's "Frame
+numbers" panel and on the web page under the drawing, but not on the command
+line. The design still builds and every file is written.
 
 ## Running the tests
 

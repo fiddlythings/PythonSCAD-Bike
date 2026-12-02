@@ -25,7 +25,7 @@ from scadbike.drawing.svg import combine_views, view_svg
 from scadbike.pdf.writer import DASHES_MM, WIDTHS_MM, _num
 from scadbike.params import GROUPS, PARAMS, defaults
 from scadbike.validate import check
-from scadbike_app.panel import description
+from scadbike_app.panel import unit_label
 from scadbike_web.bridge import SCREEN_MARGIN
 
 pytestmark = pytest.mark.web
@@ -107,23 +107,26 @@ FORM = """() => [...document.querySelectorAll('#inputs details')].map((d) => ({
 
 def _expected_field(p) -> dict:
     if p.choices is not None:
-        return {"label": description(p), "name": p.name, "kind": "select", "value": p.default,
+        return {"label": unit_label(p), "name": p.name, "kind": "select", "value": p.default,
                 "title": "", "options": [[c, c.capitalize()] for c in p.choices]}
     if isinstance(p.default, str):
-        return {"label": description(p), "name": p.name, "kind": "text", "value": p.default,
+        return {"label": unit_label(p), "name": p.name, "kind": "text", "value": p.default,
                 "title": "", "options": None}
-    return {"label": description(p), "name": p.name, "kind": "text",
+    title = f"{p.minimum:g} to {p.maximum:g} {p.unit}, in steps of {p.step:g}"
+    return {"label": unit_label(p), "name": p.name, "kind": "text",
             "value": f"{p.default:.2f}",
-            "title": f"{p.minimum:g} to {p.maximum:g} {p.unit}, in steps of {p.step:g}",
+            "title": f"{title}\n{p.hint}" if p.hint else title,
             "options": None}
 
 
 def test_form_matches_params(page, site):
-    """FR-27: the form is generated from PARAMS. Every input of the app's panel is there, in
-    the same groups and order, all groups open, labelled as the app labels them ("label
-    (unit)"), with the range and 0.01 step shown, numbers to two decimals, the layout as a
-    choice and the design name as text. Number fields are text fields, so that what is typed
-    reaches the core as typed and the core judges it."""
+    """FR-27, FR-15b: the form is generated from PARAMS. Every input of the app's panel is
+    there, in the same groups and order, all groups open, labelled as the app labels them
+    ("label (unit)"; a hint the app shows after it is not part of the label), with the range
+    and 0.01 step shown in the tooltip, and the hint, if any, on the tooltip's next line;
+    numbers to two decimals, the layout as a choice and the design name as text. Number
+    fields are text fields, so that what is typed reaches the core as typed and the core
+    judges it."""
     page.goto(site)
     page.wait_for_selector("#inputs details")
     expected = [{"group": g, "open": True,
@@ -459,13 +462,22 @@ def test_form_usable_before_ready(page, site):
     wait_text(page, "#numbers", core_text({**defaults(), "seat_angle": 74.5}))
 
 
-# The bridge with three faults, by design name: "boom" raises inside the bridge (`call` answers
-# with the traceback); "malformed" answers an update without its problems and drawings;
-# "crash" aborts the engine itself, as a fatal engine error would.
+# The bridge with faults, by design name: "boom" raises inside the bridge (`call` answers with
+# the traceback); "malformed" answers an update without its problems and drawings; "warned
+# problems" answers with problems and warnings both, though only a valid frame has warnings;
+# "error with warnings" and "error with problems" answer a failed update that carries more
+# than its error; "crash" aborts the engine itself, as a fatal engine error would.
 FAULTS = """    if req["values"].get("design_name") == "boom":
         raise RuntimeError("a fault planted by the test")
     if req["values"].get("design_name") == "malformed":
         return {"ok": True, "numbers_text": "a reply without problems"}
+    if req["values"].get("design_name") == "warned problems":
+        return {"ok": True, "numbers_text": "x", "problems": ["p"], "warnings": ["w"],
+                "side_svg": None, "rear_svg": None}
+    if req["values"].get("design_name") == "error with warnings":
+        return {"ok": False, "error": "a planted error", "warnings": ["w"]}
+    if req["values"].get("design_name") == "error with problems":
+        return {"ok": False, "error": "a planted error", "problems": ["p"]}
     if req["values"].get("design_name") == "crash":
         import os as _os
         _os.abort()
@@ -484,15 +496,25 @@ def expect_internal_error(page, detail: str) -> None:
     expect_downloads(page, enabled=False)
 
 
+MALFORMED = "The engine's update reply is malformed"
+
+
 @pytest.mark.parametrize("name, detail", [
     ("boom", "RuntimeError: a fault planted by the test"),
-    ("malformed", "The engine's update reply is malformed"),
-], ids=["bridge-traceback", "malformed-reply"])
+    ("malformed", MALFORMED),
+    ("warned problems", MALFORMED),
+    ("error with warnings", MALFORMED),
+    ("error with problems", MALFORMED),
+], ids=["bridge-traceback", "malformed-reply", "problems-and-warnings", "error-with-warnings",
+        "error-with-problems"])
 def test_internal_error_shown(page, site, name, detail):
     """FR-32: errors are never swallowed. A traceback from the bridge, and an update reply the
-    page cannot show (here one without its problems and drawings), each show as "Internal
-    error" with a Details toggle holding the cause; the drawing is greyed and the downloads
-    are disabled. The next good update clears it."""
+    page cannot show, each show as "Internal error" with a Details toggle holding the cause;
+    the drawing is greyed and the downloads are disabled. The next good update clears it.
+    Malformed replies: one without its problems and drawings; one with problems and warnings
+    both (FR-5: only a valid frame has warnings, so they would be dropped unseen); and a
+    failed update that carries warnings or problems besides its error (the bridge's failed
+    reply is {id, ok: false, error} and nothing else)."""
     serve_bridge(page, FAULTS)
     open_ready(page, site)
     error = page.locator("#internal-error")

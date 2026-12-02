@@ -15,9 +15,16 @@ from scadbike.params import PARAMS, Param
 DECIMALS = 2  # FR-15b step 0.01; FR-15c number format
 
 
-def description(p: Param) -> str:
-    """The label under the parameter name: "<label> (<unit>)", or the label alone."""
+def unit_label(p: Param) -> str:
+    """The label with its unit, "<label> (<unit>)", or the label alone (FR-1); the web
+    form's field labels are the same (FR-27)."""
     return f"{p.label} ({p.unit})" if p.unit else p.label
+
+
+def description(p: Param) -> str:
+    """The text under the parameter name: unit_label, then "; <hint>" when the parameter
+    has a hint (FR-15b)."""
+    return f"{unit_label(p)}; {p.hint}" if p.hint else unit_label(p)
 
 
 def _add(add_parameter: Callable, p: Param):

@@ -124,9 +124,18 @@ def test_params_json_matches_params(built):
     assert data["params"][2] == {
         "name": p.name, "label": p.label, "unit": p.unit, "default": p.default,
         "minimum": p.minimum, "maximum": p.maximum, "step": p.step, "group": p.group,
-        "choices": None}
+        "choices": None, "hint": None}
     layout = next(q for q in data["params"] if q["name"] == "layout")
     assert layout["choices"] == ["diamond", "hellenic"]
+
+
+def test_params_json_carries_hints(built):
+    """FR-27, FR-5: each parameter's hint goes to the page with it: the chainstay inset's
+    says which sign is an overhang; the others have none."""
+    data = json.loads((built / "params.json").read_text())
+    assert {q["name"]: q["hint"] for q in data["params"]} == {p.name: p.hint for p in PARAMS}
+    inset = next(q for q in data["params"] if q["name"] == "cs_inset_bb")
+    assert inset["hint"] == "positive: inside the shell face; negative: overhang"
 
 
 def test_manifest_lists_exact_packages(built):

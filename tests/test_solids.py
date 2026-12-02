@@ -370,11 +370,19 @@ def test_seat_stay_dropout_end_open(layout, stay):
     assert parts[stay].inside(list(wall))
 
 
-def test_chainstays_clear_of_bb_shell_ends():
-    """PRD 6.3, 3D conventions: no chainstay material lies within the BB shell radius
-    beyond the shell's end faces (the visible defect of unmitred chainstays). The probe
-    grid does hit the uncut chainstay, so the check is not empty."""
-    frame, values, parts = _model("diamond")
+@pytest.mark.parametrize("inset, reaches", [(-3.27, True), (0.5, False), (5.0, False)],
+                         ids=["overhang", "default", "inside"])
+def test_chainstays_clear_of_bb_shell_ends(inset, reaches):
+    """PRD 6.3, 3D conventions; FR-5: no chainstay material lies within the BB shell radius
+    beyond the shell's end faces (the visible defect of unmitred chainstays). What keeps
+    that region clear depends on the chainstay inset at the shell face (FR-5):
+    - overhang, cs_inset_bb -3.27 (about the old 48 mm spacing at the BB): the uncut
+      chainstay reaches into the region, so the probe grid hits it and the check is not
+      empty; the mitre to the shell's lengthened cylinder clears it;
+    - the default 0.5 (PRD 5.2) and 5.0: the joint sits inside the face plane, so not even
+      the uncut chainstay reaches the region; it is clear by placement, with nothing to
+      cut there."""
+    frame, values, parts = _model("diamond", cs_inset_bb=inset)
     radius = values["bb_shell_od"] / 2 - MARGIN
     end = values["bb_shell_width"] / 2
     uncut = _tube_solids(frame)
@@ -388,7 +396,47 @@ def test_chainstays_clear_of_bb_shell_ends():
                     p = [r * math.cos(angle), y, r * math.sin(angle)]
                     hits += uncut[name].inside(p)
                     assert not parts[name].inside(p), (name, p)
-    assert hits > 0
+    assert (hits > 0) == reaches, hits
+
+
+def test_overhanging_chainstay_follows_the_shell():
+    """FR-5 (3D bullet), PRD 6.3 3D conventions: an overhanging chainstay is shown as
+    mitred, not trimmed: past the shell's face plane its end follows the shell's round, as
+    brazed. At cs_inset_bb -3.27, mid-wall points of each chainstay near the BB that lie
+    past the face plane (by MARGIN) have no material inside the shell's lengthened
+    cylinder (by MARGIN) and keep their material just outside it (within 2 mm), so nothing
+    is cut flush at the face. And the stay's volume equals that of its tube minus only the
+    shell's cylinder, lengthened along y: no other cut is made."""
+    frame, values, parts = _model("diamond", cs_inset_bb=-3.27)
+    n = frame.nodes
+    bb = n["bb"]
+    end = values["bb_shell_width"] / 2
+    uncut = _tube_solids(frame)
+    for name, near, sign in (("chainstay_l", "cs_bb_l", 1), ("chainstay_r", "cs_bb_r", -1)):
+        tube = next(t for t in frame.tubes if t.name == name)
+        assert near == tube.start
+        inside, outside = [], []
+        for i in range(300):  # 0.1 mm steps over the first 30 mm, all in the near half
+            for k in range(ANGLES * 4):
+                p = _wall_point(frame, tube, near, 0.1 * i, 2 * math.pi * k / (ANGLES * 4))
+                if sign * (p[1] - bb[1]) - end <= MARGIN:
+                    continue  # not past the face plane
+                # Outside the shell's cylinder (an axis along y through bb), by hand.
+                c = math.hypot(p[0] - bb[0], p[2] - bb[2]) - values["bb_shell_od"] / 2
+                if c < -MARGIN:
+                    inside.append(p)
+                elif MARGIN < c < 2.0:
+                    outside.append(p)
+        assert inside and outside, (name, len(inside), len(outside))
+        assert not any(parts[name].inside(list(p)) for p in inside), name
+        assert all(parts[name].inside(list(p)) for p in outside), name
+        length = math.dist(n[tube.start], n[tube.end])
+        half = values["bb_shell_width"] / 2
+        shell = solids._rod((bb[0], bb[1] - half, bb[2]), (bb[0], bb[1] + half, bb[2]),
+                            values["bb_shell_od"], beyond=length)
+        mitred = uncut[name] - shell
+        assert _volume(parts[name]) == pytest.approx(_volume(mitred), rel=1e-6), name
+        assert _volume(mitred) < _volume(uncut[name]) - 1, name  # the mitre does cut
 
 
 @pytest.mark.parametrize("layout, changes", [

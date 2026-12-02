@@ -42,9 +42,11 @@ def _values(**overrides):
 
 # PRD 5.2 defaults, except the four O.L.D./stay-end inputs the hand-worked examples fix
 # (specs/reference-frames.md, note on O.L.D. and FR-11): stay ends at y = +-64.5 on the
-# rear plate mid-plane (123 / 2 + 6 / 2), fork blade ends at y = +-(94 / 2 + 6 / 2) = +-50.
+# rear plate mid-plane (123 / 2 + 6 / 2), fork blade ends at y = +-(94 / 2 + 6 / 2) = +-50;
+# and the chainstay inset at the BB shell face, -2.98 (an overhang), which gives a derived
+# spacing at the BB just under 48 mm (PRD 5.4).
 HW_INPUTS = _values(rear_old=123, front_old=94, cs_spacing_dropout=129,
-                    ss_spacing_dropout=129)
+                    ss_spacing_dropout=129, cs_inset_bb=-2.98)
 
 HW1 = {
     "values": dict(HW_INPUTS, layout="diamond"),
@@ -73,7 +75,9 @@ HW1 = {
     },
     # PRD 5.4; the seat stay lengths are for ss_spacing_top 28.6 (PRD 5.2 default).
     "seat_stay_junction": (-144.724, 473.371),
-    "chainstay_length_3d": 421.948,
+    # PRD 5.3/5.4: the chainstay centre spacing at the BB derived from cs_inset_bb.
+    "cs_spacing_bb": 47.992,
+    "chainstay_length_3d": 421.949,
     "seat_stay_length_3d": 487.653,
     "tolerance": 0.01,
 }
@@ -83,7 +87,8 @@ HW2 = {
     "nodes": HW1["nodes"],
     "numbers": HW1["numbers"],
     "seat_stay_junction": (-32.258, 504.617),
-    "chainstay_length_3d": 421.948,
+    "cs_spacing_bb": HW1["cs_spacing_bb"],
+    "chainstay_length_3d": HW1["chainstay_length_3d"],
     "seat_stay_length_3d": 580.719,
     "tolerance": 0.01,
 }

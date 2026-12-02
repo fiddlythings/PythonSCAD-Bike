@@ -18,7 +18,10 @@ Width  = max(views + gaps, title block's own minimum) + 2 x margin, rounded up.
 Height = tallest view + 2 x margin + title block, rounded up.
 
 The title block is a 50 mm band (FR-21); its frame fills the lower 45 mm and the top
-5 mm stay empty so the lowest drawing item never touches the frame.
+5 mm stay empty so the lowest drawing item never touches the frame. Its last row, under the
+info and scale sections, holds a design warning, "Warning: <message>" (FR-5); the scale
+section widens when the line needs the room. That is the block's one free row, so more
+than one warning is an error.
 
 Page 1, the overview (FR-17), is always landscape A4 instead: the side view drawn at
 1:N, its text 3 mm on the paper, centred above the title block band. In the title block a
@@ -43,6 +46,7 @@ from scadbike.drawing.primitives import (
     text_width,
     translate,
 )
+from scadbike.model import warning_line
 
 MARGIN = 15.0  # mm, all sides
 TITLE_HEIGHT = 50.0  # mm
@@ -67,6 +71,7 @@ _ROW = 6.0  # baseline pitch
 _ROWS_PER_COLUMN = 6
 _COLUMN_GAP = 8.0
 _LABEL_GAP = 3.0  # between a number's label and its value
+_WARNING_ROW = _ROWS_PER_COLUMN - 1  # the last row: free under the info and scale sections
 
 
 class PageTooLarge(ValueError):
@@ -80,6 +85,7 @@ class TitleBlock:
     layout: str
     version: str
     numbers: dict[str, float]
+    warnings: tuple[str, ...] = ()  # design warning messages (FR-5)
 
 
 @dataclass(frozen=True)
@@ -104,6 +110,14 @@ def _info_lines(title: TitleBlock) -> list[str]:
         f"Layout: {title.layout}",
         f"Version: {title.version}",
     ]
+
+
+def _warning_lines(title: TitleBlock) -> list[str]:
+    """The block's warning lines; ValueError if there are more than its one free row."""
+    if len(title.warnings) > 1:
+        raise ValueError(f"the title block has room for one warning line, not "
+                         f"{len(title.warnings)}")
+    return [warning_line(m) for m in title.warnings]
 
 
 def _number_columns(numbers: dict[str, float]) -> list[list[tuple[str, str]]]:
@@ -139,9 +153,14 @@ def _scale_width(bar: int | None, size: float) -> float:
 
 def _title_sections(title: TitleBlock, bar: int | None,
                     size: float) -> tuple[float, float, list[float]]:
+    """Widths of the info, scale and numbers sections. The warning row runs under the info
+    and scale sections; the scale section widens if the line needs more room."""
     info = max(text_width(s, size) for s in _info_lines(title))
+    scale_w = _scale_width(bar, size)
+    for line in _warning_lines(title):
+        scale_w = max(scale_w, text_width(line, size) - info - _SECTION_GAP)
     columns = [_column_width(c, size) for c in _number_columns(title.numbers)]
-    return info, _scale_width(bar, size), columns
+    return info, scale_w, columns
 
 
 def title_min_width(title: TitleBlock, bar: int | None = None,
@@ -181,10 +200,10 @@ def _scale_bar(x: float, y: float, n: int, size: float) -> Marked:
 
 def title_block_items(title: TitleBlock, x0: float, y0: float, width: float,
                       bar: int | None = None, size: float = TEXT_SIZE) -> list:
-    """Frame, info, scale section and numbers for a title block at (x0, y0), its text
-    `size` mm. The scale section is the 1:1 ruler and print note (FR-20), or, given
-    `bar`, the scale bar at 1:`bar` and the overview's heading in the note's place
-    (FR-17)."""
+    """Frame, info, scale section, numbers and warning line for a title block at (x0, y0),
+    its text `size` mm. The scale section is the 1:1 ruler and print note (FR-20), or,
+    given `bar`, the scale bar at 1:`bar` and the overview's heading in the note's place
+    (FR-17). The warning line (FR-5) is the last row, under the info and scale sections."""
     top = y0 + TITLE_HEIGHT - _CLEARANCE  # frame top
     corners = [(x0, y0), (x0 + width, y0), (x0 + width, top), (x0, top)]
     items: list = [Polyline(corners, "outline", closed=True)]
@@ -194,6 +213,8 @@ def title_block_items(title: TitleBlock, x0: float, y0: float, width: float,
     for i, line in enumerate(_info_lines(title)):
         items.append(Text((x, first - i * _ROW), line, size=size))
     info, scale_w, columns = _title_sections(title, bar, size)
+    for line in _warning_lines(title):
+        items.append(Text((x, first - _WARNING_ROW * _ROW), line, size=size))
 
     x += info + _SECTION_GAP
     if bar is None:

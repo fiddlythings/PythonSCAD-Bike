@@ -58,13 +58,32 @@ def label(name: str) -> str:
     return name.replace("_", " ")
 
 
+WARNING = "Warning: "  # starts each design warning line of the dock (FR-5)
+
+
+def split_dock(text: str) -> tuple[list[str], list[str]]:
+    """The numbers dock's lines: its numbers (or problems), then its design warning lines
+    (FR-5), which come last."""
+    lines = text.splitlines()
+    first = next((i for i, line in enumerate(lines) if line.startswith(WARNING)), len(lines))
+    warnings = lines[first:]
+    assert all(line.startswith(WARNING) for line in warnings), f"not last: {text!r}"
+    return lines[:first], warnings
+
+
 def parse_numbers(text: str) -> dict[str, float]:
-    """"<label> (<unit>): <value>" lines of the numbers dock -> {"<label> (<unit>)": value}."""
+    """"<label> (<unit>): <value>" lines of the numbers dock -> {"<label> (<unit>)": value}.
+    The warning lines after them are not numbers: see warning_lines."""
     out = {}
-    for line in text.splitlines():
+    for line in split_dock(text)[0]:
         key, _, value = line.rpartition(": ")
         out[key] = float(value)
     return out
+
+
+def warning_lines(text: str) -> list[str]:
+    """The numbers dock's design warning lines (FR-5)."""
+    return split_dock(text)[1]
 
 
 class AppError(AssertionError):
@@ -397,9 +416,12 @@ class AppSession:
 
     def show_field(self, name: str) -> dict:
         """Scroll the Customizer with the mouse wheel (over its scroll bar) until the
-        field is wholly in view; return the field as the latest run logged it."""
+        field is wholly in view; return the field as a fresh run (F5) logged it. A run logs
+        positions before the app lays its docks out again, so the log of a run that changed
+        the numbers dock's text (valid to invalid widens the docks) can be stale; a rerun
+        with the same values changes nothing and logs the positions as shown."""
         for _ in range(6):
-            c = self.census()
+            c = self.rerun()
             _, y, _, h = self.field(name, c)["rect"]
             _, vy, _, vh = c["scroll"]["viewport"]
             if vy <= y and y + h <= vy + vh:
@@ -407,7 +429,6 @@ class AppSession:
             notches = round((y + h / 2 - (vy + vh / 2)) / WHEEL_PIXELS)
             bx, by, bw, bh = c["scroll"]["bar"]
             self.wheel(bx + bw // 2, by + bh // 2, notches or (1 if y > vy else -1))
-            self.rerun()  # the scroll changed only positions: F5 relogs them
         raise AppError(f"could not scroll {name} into view")
 
     def _commit(self, name: str, x: int, y: int, text: str, shown: str) -> dict:

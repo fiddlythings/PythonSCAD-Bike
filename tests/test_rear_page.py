@@ -41,7 +41,9 @@ for _name, _base, _changes in (
         # both ODs at their range end (60 + 60 - 2).
         ("ss_spacing_top=118", "HW-1", {"ss_spacing_top": 118.0, "seat_tube_od": 60.0,
                                         "seat_stay_od": 60.0}),
-        ("cs_spacing_bb=10", "HW-1", {"cs_spacing_bb": 10.0}),
+        # PRD 5.4: the largest reachable inset (9.29 with HW-1's stays, which touch at
+        # 9.295), so the narrowest chainstay spacing at the BB, about 22.2.
+        ("cs_inset_bb=9.29", "HW-1", {"cs_inset_bb": 9.29}),
         # FR-5/FR-11: the narrowest O.L.D. with the stay ends on the plates' inner faces,
         # and the widest O.L.D. with the stay spacings at their range end.
         ("rear_old=90", "HW-1", {"cs_spacing_dropout": 90.0, "ss_spacing_dropout": 90.0,
@@ -49,7 +51,10 @@ for _name, _base, _changes in (
         ("rear_old=200", "HW-1", {"rear_old": 200.0, "cs_spacing_dropout": 200.0,
                                   "ss_spacing_dropout": 200.0}),
         ("dropout_thickness=20", "HW-1", {"dropout_thickness": 20.0}),
-        ("bb_shell_width=120", "HW-1", {"bb_shell_width": 120.0, "cs_spacing_bb": 120.0,
+        # The widest, largest shell with the largest overhang (range ends): the derived
+        # spacing at the BB, about 138.5, is wider than the shell and than the stays'
+        # spacing at the dropout.
+        ("bb_shell_width=120", "HW-1", {"bb_shell_width": 120.0, "cs_inset_bb": -20.0,
                                         "bb_shell_od": 60.0}),
         ("seat_stay_offset=300", "HW-1", {"seat_stay_offset": 300.0}),
         # FR-5: offset 0 puts the stay tops on the seat tube axis, so they clear it only
@@ -105,11 +110,12 @@ def _rise_deg(ends):
 
 def _hand_stays(hw):
     """Left chainstay and seat stay ends (x, y, z) from the hand-worked nodes and the
-    design's spacings (PRD 5.4: mid-plane point with y = spacing / 2)."""
+    design's spacings, the hand-worked one at the BB (PRD 5.4: mid-plane point with
+    y = spacing / 2)."""
     v = hw["values"]
     rx, rz = hw["nodes"]["rear_axle"]
     jx, jz = hw["seat_stay_junction"]
-    cs = ((0.0, v["cs_spacing_bb"] / 2, 0.0), (rx, v["cs_spacing_dropout"] / 2, rz))
+    cs = ((0.0, hw["cs_spacing_bb"] / 2, 0.0), (rx, v["cs_spacing_dropout"] / 2, rz))
     ss = ((jx, v["ss_spacing_top"] / 2, jz), (rx, v["ss_spacing_dropout"] / 2, rz))
     return cs, ss
 
@@ -239,7 +245,7 @@ def test_plan_geometry(hw, fixture, request):
     (_, y0), (_, y1) = _dim_line(stream, "DimOld", v["rear_old"])
     assert sorted(abs(y - by) for y in (y0, y1)) == pytest.approx(
         [v["rear_old"] / 2] * 2, abs=0.01)  # O.L.D. ends on the inner faces
-    for tag, size in (("DimOld", v["rear_old"]), ("DimCsBb", v["cs_spacing_bb"]),
+    for tag, size in (("DimOld", v["rear_old"]), ("DimCsBb", hw["cs_spacing_bb"]),
                       ("DimCsDropout", v["cs_spacing_dropout"]),
                       ("DimSsDropout", v["ss_spacing_dropout"]),
                       ("DimSsTop", v["ss_spacing_top"])):

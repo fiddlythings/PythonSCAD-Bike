@@ -23,6 +23,8 @@
 //   #model-message              shown: the browser has no WebGL 2, so no 3D view (FR-29)
 //   #file-problems              a refused load or download: a heading and the bridge's
 //                               problems (it does not change what is valid)
+//   #warnings                   the shown frame's design warnings, "Warning: <message>" each
+//                               (FR-5): the frame is valid, so nothing is greyed
 //   a download button's aria-busy="true"  its file is being made
 // No error is swallowed (FR-32): a bridge traceback, a malformed reply, or any other
 // unexpected error while updating, making a file, loading one, drawing the 3D view or showing
@@ -246,7 +248,9 @@ class Form {
       input = element('input', {type: 'text', autocomplete: 'off', spellcheck: false});
       if (isNumber(p)) {
         input.inputMode = 'decimal';
-        input.title = `${p.minimum} to ${p.maximum} ${p.unit}, in steps of ${p.step}`;
+        // The range, then the parameter's hint, if any, on its own line (FR-15b).
+        const range = `${p.minimum} to ${p.maximum} ${p.unit}, in steps of ${p.step}`;
+        input.title = p.hint ? `${range}\n${p.hint}` : range;
       }
     }
     Object.assign(input, {id, name: p.name});
@@ -758,13 +762,23 @@ function busy(change) {
   drawing.setAttribute('aria-busy', String(inFlight > 0));
 }
 
-// An update reply as the bridge writes it: {ok: false, error}, or {ok: true, numbers_text,
-// problems} with both drawings when there are no problems.
+// An update reply as the bridge writes it: {id, ok: false, error} and nothing else (a
+// traceback: an update with problems still answers ok), or {ok: true, numbers_text, problems,
+// warnings} with both drawings when there are no problems. Warnings are message strings, and
+// only a valid frame has any. A superseded reply never comes here (see newest).
+const FAILED_UPDATE_KEYS = ['id', 'ok', 'error'];
+
 function wellFormed(reply) {
-  if (!reply.ok) return typeof reply.error === 'string';
+  if (!reply.ok) {
+    return typeof reply.error === 'string'
+      && Object.keys(reply).every((key) => FAILED_UPDATE_KEYS.includes(key));
+  }
   if (typeof reply.numbers_text !== 'string' || !Array.isArray(reply.problems)) return false;
-  return reply.problems.length > 0
-    || (typeof reply.side_svg === 'string' && typeof reply.rear_svg === 'string');
+  if (!Array.isArray(reply.warnings) || !reply.warnings.every((w) => typeof w === 'string')) {
+    return false;
+  }
+  if (reply.problems.length > 0) return reply.warnings.length === 0;
+  return typeof reply.side_svg === 'string' && typeof reply.rear_svg === 'string';
 }
 
 // Show an update's result, for the values it was sent with. Anything it cannot show throws,
@@ -784,7 +798,7 @@ function showUpdate(reply, values) {
     views.side.show(reply.side_svg);
     views.rear.show(reply.rear_svg);
     $('numbers').textContent = reply.numbers_text;
-    showResult({});
+    showResult({warnings: reply.warnings});
     model.later();
   }
 }
@@ -795,9 +809,13 @@ function internalError(detail) {
 
 // The problems (the app's text, in red) or an internal error (FR-32: a traceback from the
 // bridge, or an error of the page's own, under Details); neither means the frame is valid.
-function showResult({problems = null, error = null}) {
+// A valid frame may have design warnings (FR-5), in amber, as the app and the PDF word them;
+// any other result clears them.
+function showResult({problems = null, error = null, warnings = []}) {
   $('problems').textContent = problems ?? '';
   $('problems').hidden = problems === null;
+  $('warnings').textContent = warnings.map((w) => `Warning: ${w}`).join('\n');
+  $('warnings').hidden = warnings.length === 0;
   frameError = error;
   showInternalError();
   valid = problems === null && error === null;

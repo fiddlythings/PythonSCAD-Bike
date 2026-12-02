@@ -29,6 +29,7 @@ NUMBER_LABELS = {
     "tube_length:head_tube": "Head tube length",
     # True 3D tube lengths; not the mid-plane CS and Fork dimensions on the drawing.
     "tube_length:chainstay_l": "Chainstay tube, true 3D",
+    "cs_spacing_bb": "Chainstay spacing at BB",  # derived from cs_inset_bb (PRD 5.3, 5.4)
     "tube_length:seat_stay_l": "Seat stay tube, true 3D",
     "tube_length:fork_blade_l": "Fork blade tube, true 3D",
     "tube_length:steerer": "Steerer length",
@@ -59,15 +60,17 @@ def title_numbers(numbers: dict[str, float]) -> dict[str, float]:
 def make_pdf(frame: Frame, values: dict, today: str) -> bytes:
     """The layout sheet for a solved frame: page 1 the overview, the side elevation drawn
     at 1:N to fit A4 (FR-17); page 2 the side elevation at 1:1; page 3 the rear triangle
-    at 1:1 (plan and true-length stays); each with the title block. Sizes the Frame does
-    not carry (BB shell, O.L.D., dropout thickness) come from the design's values. The
-    1:1 pages are laid out first, so a page too large for FR-21 is reported as such."""
+    at 1:1 (plan and true-length stays); each with the title block, which carries the
+    frame's design warnings (FR-5). Sizes the Frame does not carry (BB shell, O.L.D.,
+    dropout thickness) come from the design's values. The 1:1 pages are laid out first,
+    so a page too large for FR-21 is reported as such."""
     title = TitleBlock(
         design_name=values["design_name"],
         date=today,
         layout=frame.layout,
         version=__version__,
         numbers=title_numbers(frame.numbers),
+        warnings=tuple(w.message for w in frame.warnings),
     )
 
     def side_at(text_size: float) -> View:

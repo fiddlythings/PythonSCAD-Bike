@@ -9,19 +9,24 @@ import pytest
 
 from data.reference_frames import HW1, HW2
 from scadbike import dropouts
+from scadbike.bb_joint import INSET_PARAMS, chainstay_inset
 from scadbike.layouts import along
 from scadbike.model import Vec3
+from scadbike.params import defaults
 from scadbike.solve import SolveError, solve
 
 PAIRED = ("cs_bb", "cs_dropout", "ss_top", "ss_dropout", "fork_crown", "fork_dropout")
 
 
 def test_hw1_diamond_stays():
-    """PRD 5.4: HW-1 diamond seat stay junction, chainstay and seat stay lengths."""
+    """PRD 5.4: HW-1 diamond seat stay junction, chainstay spacing at the BB, chainstay and
+    seat stay lengths."""
     f = solve(HW1["values"])
     x, z = HW1["seat_stay_junction"]
     assert f.nodes["ss_top"] == pytest.approx((x, 0.0, z), abs=0.01)
-    assert f.numbers["tube_length:chainstay_l"] == pytest.approx(421.948, abs=0.01)
+    assert f.numbers["cs_spacing_bb"] == pytest.approx(HW1["cs_spacing_bb"], abs=0.01)
+    assert f.numbers["tube_length:chainstay_l"] == pytest.approx(HW1["chainstay_length_3d"],
+                                                                 abs=0.01)
     assert f.numbers["tube_length:seat_stay_l"] == pytest.approx(HW1["seat_stay_length_3d"], abs=0.01)
 
 
@@ -32,7 +37,9 @@ def test_hw2_hellenic_stays():
     assert f.layout == "hellenic"
     assert f.nodes["ss_top"] == pytest.approx((x, 0.0, z), abs=0.01)
     assert f.numbers["tube_length:seat_stay_l"] == pytest.approx(HW2["seat_stay_length_3d"], abs=0.01)
-    assert f.numbers["tube_length:chainstay_l"] == pytest.approx(421.948, abs=0.01)
+    assert f.numbers["cs_spacing_bb"] == pytest.approx(HW2["cs_spacing_bb"], abs=0.01)
+    assert f.numbers["tube_length:chainstay_l"] == pytest.approx(HW2["chainstay_length_3d"],
+                                                                 abs=0.01)
 
 
 def test_layout_independence():
@@ -91,14 +98,50 @@ def test_plate_faces():
 
 
 def test_spacings():
-    """PRD 5.4: stay end nodes sit at y = +/- spacing / 2."""
+    """PRD 5.4: stay end nodes sit at y = +/- spacing / 2; at the BB the spacing is the
+    derived number cs_spacing_bb (PRD 5.3)."""
     values = HW1["values"]
     f = solve(values)
-    for base, param in (("cs_bb", "cs_spacing_bb"), ("cs_dropout", "cs_spacing_dropout"),
-                        ("ss_top", "ss_spacing_top"),
+    spacings = {"cs_bb": f.numbers["cs_spacing_bb"]}
+    for base, param in (("cs_dropout", "cs_spacing_dropout"), ("ss_top", "ss_spacing_top"),
                         ("ss_dropout", "ss_spacing_dropout")):
-        assert f.nodes[f"{base}_l"][1] == values[param] / 2
-        assert f.nodes[f"{base}_r"][1] == -values[param] / 2
+        spacings[base] = values[param]
+    for base, spacing in spacings.items():
+        assert f.nodes[f"{base}_l"][1] == spacing / 2, base
+        assert f.nodes[f"{base}_r"][1] == -spacing / 2, base
+
+
+def test_default_chainstay_spacing_at_bb():
+    """FR-5, PRD 5.3/5.4: with the defaults (cs_inset_bb 0.5, cs_spacing_dropout 141) the
+    derived spacing at the BB is about 40 mm (independent measurement: 40.0747), and the
+    chainstay BB ends sit at y = +-spacing / 2."""
+    f = solve(defaults())
+    spacing = f.numbers["cs_spacing_bb"]
+    assert spacing == pytest.approx(40.0747, abs=0.01)
+    assert f.nodes["cs_bb_l"] == (0.0, spacing / 2, 0.0)
+    assert f.nodes["cs_bb_r"] == (0.0, -spacing / 2, 0.0)
+
+
+@pytest.mark.parametrize("values", [HW1["values"], defaults()], ids=["HW-1", "defaults"])
+def test_derived_spacing_gives_the_inset(values):
+    """PRD 5.4: the derived spacing is the one at which the chainstay's joint lies
+    cs_inset_bb inside the shell face, to 1e-4 mm (bb_joint.chainstay_inset, checked
+    against independent measurements in test_bb_joint)."""
+    f = solve(values)
+    inset = chainstay_inset(
+        f.numbers["cs_spacing_bb"], bb=f.nodes["bb"], rear_axle=f.nodes["rear_axle"],
+        cs_spacing_dropout=values["cs_spacing_dropout"], chainstay_od=values["chainstay_od"],
+        bb_shell_od=values["bb_shell_od"], bb_shell_width=values["bb_shell_width"])
+    assert inset == pytest.approx(values["cs_inset_bb"], abs=1e-4)
+
+
+def test_unreachable_inset_is_a_solve_error():
+    """PRD 5.4, FR-5: an inset no spacing reaches is a SolveError naming the inset inputs
+    and the inputs that set the chainstays' splay, not a crash (validate.check turns it into
+    a Problem)."""
+    with pytest.raises(SolveError) as e:
+        solve(dict(defaults(), cs_inset_bb=30.0))
+    assert e.value.params == INSET_PARAMS + ("chainstay_length", "bb_drop")
 
 
 def test_tubes_and_steerer():

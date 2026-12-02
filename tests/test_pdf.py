@@ -8,14 +8,27 @@ Sizes, text and rendering are checked with Poppler (tests/pdf_tools.py), not our
 
 import math
 import re
+from dataclasses import replace
 from pathlib import Path
 
 import pdf_tools
 import pytest
 
-from scadbike.drawing.primitives import Arc, Circle, Line, Polyline, Text, View
-from scadbike.pdf.page import MARGIN, TITLE_HEIGHT, PageTooLarge, TitleBlock, layout_page
+from data.reference_frames import HW1, HW2
+from scadbike.drawing.primitives import Arc, Circle, Line, Polyline, Text, View, text_width
+from scadbike.drawing.sheet import make_pdf
+from scadbike.params import by_name, defaults
+from scadbike.pdf.page import (
+    MARGIN,
+    TITLE_HEIGHT,
+    PageTooLarge,
+    TitleBlock,
+    layout_page,
+    title_block_items,
+    title_min_width,
+)
 from scadbike.pdf.writer import render_pdf
+from scadbike.validate import check
 
 PT = 72 / 25.4
 OUT = Path(__file__).resolve().parent.parent / "tmp" / "test-output"
@@ -111,6 +124,125 @@ def test_title_block_text_inside_frame_without_overlap():
         for b in texts[i + 1 :]:
             apart = a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1]
             assert apart, (a, b)
+
+
+def _texts_inside_frame_apart(items):
+    """FR-20: every text of a title block lies inside its frame (its first item) and no
+    two texts overlap."""
+    fx0, fy0, fx1, fy1 = View("f", [items[0]]).bbox()
+    texts = [View("t", [i]).bbox() for i in _flatten(items) if isinstance(i, Text)]
+    for x0, y0, x1, y1 in texts:
+        assert fx0 < x0 and x1 < fx1 and fy0 < y0 and y1 < fy1
+    for i, a in enumerate(texts):
+        for b in texts[i + 1 :]:
+            apart = a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1]
+            assert apart, (a, b)
+
+
+def test_title_block_warning_line():
+    """FR-5, FR-20, FR-21: a design warning is one "Warning: <message>" line in the title
+    block, inside its frame and clear of every other text, at 1:1 (3.5 mm text, ruler) and
+    on the overview (FR-17: 3 mm text, scale bar). A line wider than the block's info and
+    scale sections widens the block (FR-21: the page widens, the band stays 50 mm)."""
+    numbers = {f"number_{i:02d}_label": 1000 * i + 0.04 for i in range(14)}
+    message = ("A design warning long enough to be wider than the title block's info and "
+               "scale sections together, at either text size (cs_inset_bb).")
+    title = TitleBlock("Test frame", "2026-12-01", "diamond", "0.1.0", numbers,
+                       warnings=(message,))
+    plain = replace(title, warnings=())
+    for bar, size in ((None, 3.5), (5, 3.0)):
+        width = title_min_width(title, bar, size)
+        assert width > title_min_width(plain, bar, size)
+        items = title_block_items(title, MARGIN, MARGIN, width, bar, size)
+        assert [i.text for i in _flatten(items) if isinstance(i, Text)
+                and i.text.startswith("Warning")] == ["Warning: " + message]
+        _texts_inside_frame_apart(items)
+        assert View("f", [items[0]]).bbox()[3] == pytest.approx(MARGIN + TITLE_HEIGHT - 5)
+
+
+def test_title_block_without_warnings_unchanged():
+    """FR-20, FR-21: a title block without warnings is the same as before warnings
+    existed: no warning line, and its width set by its info, scale and numbers alone."""
+    title = _title()
+    assert title.warnings == ()
+    items = title_block_items(title, MARGIN, MARGIN, title_min_width(title))
+    assert not [i for i in _flatten(items) if isinstance(i, Text) and "Warning" in i.text]
+
+
+def test_title_block_has_one_warning_row():
+    """FR-21: the title block's frame is 45 mm high and has one free row for a warning,
+    under its info and scale sections. More warnings than that is an error, never a
+    line drawn over another."""
+    title = replace(_title(), warnings=("first (a).", "second (b)."))
+    with pytest.raises(ValueError, match="one warning"):
+        title_min_width(title)
+    with pytest.raises(ValueError, match="one warning"):
+        title_block_items(title, MARGIN, MARGIN, 400)
+
+
+HW_WARNING = "Warning: Chainstays overhang the BB shell faces by 2.98 mm (cs_inset_bb)."
+A4_PT = (297 * PT, 210 * PT)
+
+
+def _sheet(tmp_path, values, name):
+    frame, problems = check(dict(values))
+    assert not problems
+    path = tmp_path / f"{name}.pdf"
+    path.write_bytes(make_pdf(frame, values, "2026-12-02"))
+    return path
+
+
+def test_pdf_warning_on_every_page(tmp_path):
+    """FR-5, FR-17, FR-20: the chainstay overhang warning is in the title block of every
+    page of HW-1's sheet (Poppler reads it), and page 1 stays landscape A4. A design
+    without warnings (the defaults) has no warning line."""
+    path = _sheet(tmp_path, HW1["values"], "hw1")
+    for page in (1, 2, 3):
+        assert HW_WARNING in pdf_tools.text(path, page), page
+    assert pdf_tools.page_sizes_pt(path)[0] == pytest.approx(A4_PT, abs=0.01)
+    assert "Warning:" not in pdf_tools.text(_sheet(tmp_path, defaults(), "defaults"))
+
+
+def _assert_warning_line_clear(path, line):
+    """FR-5, FR-18 legibility, FR-21: on every page of the PDF the one warning run is
+    `line`, lies inside the title block's frame (within the 15 mm margins, below the band's
+    empty top 5 mm), and overlaps no other text and no drawn line. Boxes from the content
+    stream, as the label clearance tests make them (shrunk 0.2 mm)."""
+    sizes = pdf_tools.page_sizes_pt(path)
+    for stream, (w_pt, _) in zip(pdf_tools.content_streams(path.read_bytes()), sizes):
+        runs = [(text, pdf_tools.run_quad(origin, angle, text_width(text, size), size, 0.2))
+                for _, text, size, origin, angle in pdf_tools.text_runs(stream)]
+        [(text, quad)] = [r for r in runs if r[0].startswith("Warning")]
+        assert text == line
+        for x, y in quad:
+            assert MARGIN <= x <= w_pt / PT - MARGIN
+            assert MARGIN <= y <= MARGIN + TITLE_HEIGHT - 5
+        for other, box in runs:
+            assert other == text or not pdf_tools.overlap(quad, box), other
+        for tags, _, closed, pts in pdf_tools.stroked_paths(stream):
+            for seg in zip(pts, pts[1:] + (pts[:1] if closed else [])):
+                assert not pdf_tools.overlap(quad, list(seg)), tags
+
+
+@pytest.mark.parametrize("ref", [HW1, HW2], ids=["HW-1", "HW-2"])
+def test_pdf_warning_line_clear(tmp_path, ref):
+    """FR-5, FR-18 legibility, FR-21: on every page of HW-1's and HW-2's sheets the warning
+    line lies inside the title block's frame, clear of other text and drawn lines."""
+    _assert_warning_line_clear(_sheet(tmp_path, ref["values"], "sheet"), HW_WARNING)
+
+
+def test_longest_warning_fits_page_1(tmp_path):
+    """FR-5, FR-17-FR-21: the longest warning the inputs allow still fits. That is
+    cs_inset_bb -20.00, its range's lower end, which is valid with HW-1's other values
+    and gives "... by 20.00 mm ..." (Helvetica's digits are all one width, so no overhang
+    gives a wider line). Built through check(): page 1 is exactly 297 x 210 mm, and on
+    all three pages the line lies inside the title block's frame, clear of other text and
+    drawn lines."""
+    assert by_name("cs_inset_bb").minimum == -20
+    path = _sheet(tmp_path, dict(HW1["values"], cs_inset_bb=-20.0), "longest")
+    assert pdf_tools.page_sizes_pt(path)[0] == pytest.approx(A4_PT, abs=0.01)
+    _assert_warning_line_clear(
+        path, "Warning: Chainstays overhang the BB shell faces by 20.00 mm (cs_inset_bb).")
 
 
 def _flatten(items):

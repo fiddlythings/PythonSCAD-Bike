@@ -213,7 +213,7 @@ def _params_json() -> dict:
             {"name": p.name, "label": p.label, "unit": p.unit, "default": p.default,
              "minimum": p.minimum, "maximum": p.maximum, "step": p.step,
              "group": p.group,
-             "choices": list(p.choices) if p.choices else None}
+             "choices": list(p.choices) if p.choices else None, "hint": p.hint}
             for p in PARAMS
         ],
         "groups": list(GROUPS),

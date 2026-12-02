@@ -241,7 +241,7 @@ and 5.4 step by step. Inputs are the PRD 5.2 defaults:
 seat_angle 73, seat_tube_length 540, seat_tube_extension 20, top_tube_length 550,
 head_angle 72, head_tube_length 140, top_tube_head_offset 20, down_tube_head_offset 30,
 bb_drop 70, chainstay_length 420, fork_length 370, fork_rake 45, lower_stack 12, wheel
-radii 340/340, seat_stay_offset 25, hellenic_offset 120, cs_spacing_bb 48,
+radii 340/340, seat_stay_offset 25, hellenic_offset 120, cs_inset_bb −2.98,
 cs_spacing_dropout 129, ss_spacing_dropout 129, ss_spacing_top 28.6.
 
 Side-view nodes (x, z) in mm, shared by HW-1 and HW-2:
@@ -263,9 +263,32 @@ Derived numbers: stack 549.933, reach 390.757, effective_top_tube 558.889, top_t
 3.506°, seat_tube_ctc 520.000, down_tube_length 615.402, front_center 598.123, wheelbase
 1008.138, trail 63.157, bb_height 270.000.
 
-True 3D lengths: chainstay 421.948; seat stay 487.653 (HW-1 diamond), 580.719 (HW-2 Hellenic).
-The seat stay lengths are for `ss_spacing_top` 28.6, the PRD 5.2 default. No other hand
-value depends on it: the junctions are mid-plane points.
+Chainstay spacing at the BB (`cs_spacing_bb`, derived from `cs_inset_bb`, PRD 5.4):
+47.992 (47.992376), shared by HW-1 and HW-2. Before the inset replaced it, the spacing was
+an input, 48; the inset −2.98 keeps it just under 48 (at exactly 48 the inset is −2.9836),
+so these frames overhang the shell faces by 2.98 mm. Computed by a second standalone
+script, independent of the product code and of its method: for each angle around the
+shell's outer cylinder, the outermost point of that cylinder's surface line at the
+chainstay's radius from the chainstay's centre line (ternary search for the closest point,
+then bisection), keeping only the joint behind the BB; the furthest |y| over the angle by
+dense sampling, then zoomed sampling; the spacing for the inset by bisection. Its
+cross-checks agree with the product code's tests to 1e-4 mm: with the PRD 5.2 defaults
+(`cs_spacing_dropout` 141) the spacing for inset 0.5 is 40.0747, and the insets at spacings
+48, 41.13 and 40 are −3.2714, −0.0021 and 0.5355.
+Checkable by hand: for chainstays that spread toward the dropouts the inset has the closed
+form W/2 − s/2 − r·√(1+k²) − R·k with k = (d − s)/(2L). Here W is the shell width, r the
+chainstay radius, R the shell radius, d the dropout spacing and L the chainstay length in
+the side view. For HW, 34 − s/2 − 11.1·√(1+k²) − 19·k = −2.98 with k = (129 − s)/840,
+which gives s = 47.9924.
+
+Left chainstay, from (0, 23.996, 0) to (−414.126, 64.5, 70.000): plan length 416.102, rise
+in its own vertical plane 9.549°.
+
+True 3D lengths: chainstay 421.949 (421.948526; 421.948 with the old input spacing 48); seat
+stay 487.653 (HW-1 diamond), 580.719 (HW-2 Hellenic). The seat stay lengths are for
+`ss_spacing_top` 28.6, the PRD 5.2 default. No other hand value depends on it: the
+junctions are mid-plane points. No hand value other than the chainstay's depends on
+`cs_inset_bb`.
 
 Tolerance for tests: 0.01 mm / 0.01° (same definitions, exact arithmetic).
 
@@ -274,7 +297,7 @@ HW-1/HW-2 keep every input above and additionally set `rear_old` = 123 and `fron
 so the hand values stay valid: rear stay ends at y = ±64.5 lie on the plate mid-plane
 (inner face 61.5 + 6/2), and fork blade ends at y = ±(94/2 + 3) = ±50.0. These two inputs,
 and the stay dropout spacings of 129, therefore differ from the PRD defaults (135 / 100,
-stay dropout spacings 141).
+stay dropout spacings 141), and so does `cs_inset_bb` −2.98 (default 0.5).
 
 ## Rejected as a test oracle
 

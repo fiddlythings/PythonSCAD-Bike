@@ -104,6 +104,19 @@ def expected_px(label: dict) -> float:
     return max(label["truePx"], MIN_PX)
 
 
+# The scale (px per drawing mm) below which the 9 px floor binds: a 3.5 mm label is 9 px.
+FLOOR_SCALE = MIN_PX / 3.5
+
+
+def size_tolerance(label: dict) -> float:
+    """How far (px) a label's shown size may be from the size the page sets: 0.01, or more
+    in Firefox. Firefox holds a computed font size as a whole number of 1/60 user units (its
+    app units), so the size shown is off by up to half of one times the pixels per drawing
+    mm. That is capped at FLOOR_SCALE, where the floor stops binding: at most
+    (9 / 3.5) * 0.5 / 60 = 0.0214 px."""
+    return max(0.01, min(label["pxPerMm"], FLOOR_SCALE) * 0.5 / 60)
+
+
 def settled_labels(svg, timeout_s: float = 5.0) -> list[dict]:
     """The labels once each shows at its expected size, or as they are after `timeout_s`; the
     caller's assertions say what is wrong. A view changed by a resize is redrawn a moment
@@ -111,7 +124,8 @@ def settled_labels(svg, timeout_s: float = 5.0) -> list[dict]:
     deadline = time.monotonic() + timeout_s
     while True:
         labels = svg.evaluate(LABELS)
-        if (labels and all(abs(l["shownPx"] - expected_px(l)) < 0.01 for l in labels)
+        if (labels and all(abs(l["shownPx"] - expected_px(l)) < size_tolerance(l)
+                           for l in labels)
                 or time.monotonic() > deadline):
             return labels
         svg.page.wait_for_timeout(50)
@@ -124,7 +138,7 @@ def assert_readable_at_fit(svg) -> float:
     assert labels, "the drawing has labels"
     for label in labels:
         assert label["truePx"] < MIN_PX, f"{label['text']!r} is readable unscaled at Fit"
-        assert MIN_PX - 0.01 <= label["shownPx"] <= MIN_PX + 0.5, label
+        assert MIN_PX - size_tolerance(label) <= label["shownPx"] <= MIN_PX + 0.5, label
     return labels[0]["pxPerMm"]
 
 
@@ -209,7 +223,7 @@ def test_labels_true_size_when_zoomed(page, site):
     labels = settled_labels(side)
     for label in labels:
         assert label["truePx"] < MIN_PX, "the pinch zoomed out below the true size"
-        assert label["shownPx"] == pytest.approx(MIN_PX, abs=0.01), label
+        assert label["shownPx"] == pytest.approx(MIN_PX, abs=size_tolerance(label)), label
 
 
 @pytest.mark.parametrize("view", ["side", "rear"])
@@ -332,7 +346,7 @@ def test_labels_readable_when_turned(page, site):
     page.locator("#view-side").evaluate("(e) => { e.style.transform = 'rotate(30deg)'; }")
     page.get_by_role("button", name="Fit").click()
     for label in settled_labels(side):
-        assert label["shownPx"] == pytest.approx(MIN_PX, abs=0.01), label
+        assert label["shownPx"] == pytest.approx(MIN_PX, abs=size_tolerance(label)), label
 
 
 LABEL_MIN = "(e) => e.style.getPropertyValue('--label-min')"
@@ -386,10 +400,11 @@ def test_label_size_rules_only_for_plain_numbers(page, site):
     deadline = time.monotonic() + 5
     while True:
         [odd] = [l for l in side.evaluate(LABELS) if l["text"] == "odd0"]
-        if odd["shownPx"] >= MIN_PX - 0.01 or time.monotonic() > deadline:
+        if odd["shownPx"] >= MIN_PX - size_tolerance(odd) or time.monotonic() > deadline:
             break
         page.wait_for_timeout(50)
-    assert odd["truePx"] < MIN_PX and odd["shownPx"] == pytest.approx(MIN_PX, abs=0.01), odd
+    assert odd["truePx"] < MIN_PX, odd
+    assert odd["shownPx"] == pytest.approx(MIN_PX, abs=size_tolerance(odd)), odd
 
 
 def test_pdf_unchanged(page, site):

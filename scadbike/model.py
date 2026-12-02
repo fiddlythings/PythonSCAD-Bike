@@ -28,10 +28,26 @@ class Tube:
 
 
 @dataclass(frozen=True)
+class DesignWarning:
+    """Not invalid, but warned (FR-5): the design still builds. `params` names the inputs
+    involved; `message` is plain ASCII, so it prints in the PDF too (FR-21)."""
+
+    params: tuple[str, ...]
+    message: str
+
+
+def warning_line(message: str) -> str:
+    """How a warning is shown, the same everywhere: the app's dock and the PDF (FR-5)."""
+    return f"Warning: {message}"
+
+
+@dataclass(frozen=True)
 class Frame:
-    """A solved frame: named joint points (mm, PRD 5.1 axes), tubes and derived numbers."""
+    """A solved frame: named joint points (mm, PRD 5.1 axes), tubes and derived numbers,
+    and the design warnings, which `validate.check()` attaches."""
 
     layout: str
     nodes: dict[str, Vec3]
     tubes: tuple[Tube, ...]
     numbers: dict[str, float]
+    warnings: tuple[DesignWarning, ...] = ()

@@ -72,7 +72,7 @@ def test_update_rear_uses_the_values_given(tmp_path):
     """FR-28: rear drawing arguments come from the values, not the defaults."""
     v = {**defaults(), "rear_old": 142, "dropout_thickness": 8, "bb_shell_width": 73,
          "seat_stay_offset": 40,
-         "cs_spacing_dropout": 150, "ss_spacing_dropout": 148, "cs_spacing_bb": 52,
+         "cs_spacing_dropout": 150, "ss_spacing_dropout": 148, "cs_inset_bb": -1.5,
          "ss_spacing_top": 32}
     frame, problems = check(v)
     assert not problems
@@ -117,6 +117,39 @@ def test_update_every_fault(tmp_path):
     """FR-28, FR-5, FR-15b: range, cross-field and decimal problems come together."""
     reply = run(tmp_path, op="update", values={**defaults(), **EVERY_FAULT})
     assert len(reply["problems"]) == 3
+
+
+OVERHANG = "Chainstays overhang the BB shell faces by 3.27 mm (cs_inset_bb)."
+
+
+@pytest.mark.parametrize("change, warnings", [
+    ({"cs_inset_bb": -3.27}, [OVERHANG]),
+    ({}, []),
+    ({"cs_inset_bb": -3.27, "head_angle": 95}, []),
+], ids=["overhang", "defaults", "invalid"])
+def test_update_carries_warnings(tmp_path, change, warnings):
+    """FR-5, FR-28: an update reply carries the frame's design warnings, as their messages
+    (the page adds "Warning: "): inset -3.27 overhangs the shell faces by 3.27 mm; the
+    defaults sit inside them; invalid values have no frame, so no warnings. The drawings
+    of a warned design are made: it is valid."""
+    v = {**defaults(), **change}
+    frame, _ = check(v)
+    reply = run(tmp_path, op="update", values=v)
+    assert reply["ok"] is True
+    assert reply["warnings"] == warnings
+    if frame is not None:
+        assert reply["warnings"] == [w.message for w in frame.warnings]
+        assert reply["problems"] == [] and isinstance(reply["side_svg"], str)
+
+
+def test_update_three_decimal_inset_is_a_problem(tmp_path):
+    """FR-15b, FR-5: an inset with a third decimal, -0.004, is refused for it; it is never
+    taken as a 0.00 mm overhang."""
+    reply = run(tmp_path, op="update", values={**defaults(), "cs_inset_bb": -0.004})
+    assert reply["problems"] == [
+        "Chainstay inset at BB shell face -0.004 has more than two decimals (cs_inset_bb)."]
+    assert reply["warnings"] == []
+    assert "0.00 mm" not in reply["numbers_text"]
 
 
 def test_pdf_identical(tmp_path):

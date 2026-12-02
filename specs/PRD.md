@@ -181,7 +181,8 @@ BB shell OD and width. Defaults: common steel sizes **[B]**.
 
 Rear-triangle and fork inputs **[P]**: rear O.L.D. (default 135), front O.L.D. (100) — the
 spacing between the dropout plates' inner faces (FR-11);
-chainstay centre spacing at the BB shell, chainstay centre spacing at the dropout, seat
+chainstay inset at the BB shell face (FR-5; the centre spacing at the BB is derived from
+it, 5.4), chainstay centre spacing at the dropout, seat
 stay centre spacing at the dropout, seat stay centre spacing at the top junction, fork
 blade centre spacing at the crown, steerer length above the head tube, dropout plate
 thickness. Defaults **[B]**.
@@ -205,7 +206,7 @@ Every number input in this section, lengths and angles alike, has step 0.01 (FR-
 | `head_tube_od` / `_wall` | 36.0 / 1.0 | same |
 | `bb_shell_od`, `bb_shell_width` | 38.0, 68.0 | 20-60, 60-120 |
 | `rear_old`, `front_old` | 135, 100 | 90-200 |
-| `cs_spacing_bb` | 48 | 10-120 |
+| `cs_inset_bb` | 0.5 (positive: inside the shell face; negative: overhang, FR-5) | −20 to 30 |
 | `cs_spacing_dropout`, `ss_spacing_dropout` | 141, 141 (= rear O.L.D. + plate thickness: stay ends on the plate mid-plane, FR-11) | 60-200 |
 | `ss_spacing_top` | 28.6 (= seat tube OD: each stay's centre line lands on the receiving tube's surface; FR-5) | 10-150 |
 | `fork_blade_spacing_crown` | 70 | 30-150 |
@@ -241,6 +242,7 @@ Derived numbers and their definitions:
 | `trail` | Ground trail: (front_wheel_radius·cos(head_angle) − fork_rake) / sin(head_angle) |
 | `bb_height` | rear_wheel_radius − bb_drop |
 | `tube_length:<tube>` | Centre-line length of each tube between its end nodes (true 3D for stays and blades) |
+| `cs_spacing_bb` | Chainstay centre spacing at the BB, derived from `cs_inset_bb` (5.4); shown as "Chainstay spacing at BB" in the numbers panel and the title block |
 
 These definitions were checked by hand against the published charts in
 `specs/reference-frames.md` (front centre, wheelbase, trail and effective top tube agree
@@ -249,7 +251,16 @@ within 1.5 mm on every frame).
 ### 5.4 Rear triangle and fork in 3D **[P]**
 
 - Chainstays and seat stays are straight in the first release, one each side, mirrored
-  about y = 0, running between their stated centre spacings.
+  about y = 0, running between their centre spacings. At the BB the spacing is derived:
+  it is the spacing at which each chainstay's joint on the shell lies `cs_inset_bb` inside
+  the shell face. The joint is the curve where the chainstay's outer surface leaves the
+  shell's outer cylinder, and the inset is measured at its furthest point along the shell
+  axis. Found numerically to 1e-6 mm. These are FR-5 problems, each naming the inputs
+  involved **[P]**:
+  - an inset that no spacing reaches, including one that would need the chainstays to
+    touch each other at the BB;
+  - chainstays too short for the inset to be defined;
+  - a chainstay at least as wide as the BB shell, which has no defined joint on it.
 - Diamond seat stays end on the seat tube at `seat_stay_offset`. Hellenic seat stays pass
   either side of the seat tube and end on the top tube at `hellenic_offset`.
 - Fork blades are raked at the crown **[U]**: each blade is a straight line from the crown
@@ -275,8 +286,8 @@ IDs are stable; every test names the requirement it covers.
   centre line (`bb` to `seat_tube_top`, extension included) is less than
   (`seat_tube_od` + `seat_stay_od`)/2, i.e. the tubes touch or cross where the stays pass
   the seat tube; reported against `ss_spacing_top`, `ss_spacing_dropout`,
-  `hellenic_offset`, `seat_tube_od` and `seat_stay_od`; chainstay spacing at the BB that
-  exceeds BB shell width. **[P]**
+  `hellenic_offset`, `seat_tube_od` and `seat_stay_od`; a chainstay inset the geometry
+  cannot reach, or chainstays too short or too wide for a defined joint (5.4). **[P]**
   Also invalid **[U]**: the front axle's horizontal distance ahead of
   the BB centre is not greater than `front_wheel_radius` (the front wheel would hit the BB
   and down tube); reported against `top_tube_length` and the front-end inputs. This catches
@@ -291,6 +302,30 @@ IDs are stable; every test names the requirement it covers.
   `seat_stay_od`)/2 − 1 mm, so every stay overlaps its tube by at least 1 mm and the mitre
   (3D conventions) has something to cut; reported against `ss_spacing_top`, `seat_stay_od`
   and that tube's OD.
+  Not invalid, but warned **[U]**: a chainstay that overhangs the BB shell. Some designs
+  want the overhang, so the design still builds. This holds even when a chainstay's whole
+  joint lies past the face and the stay does not touch the shell. Such a design is allowed
+  with the same warning, not refused **[U]**.
+  - The user sets it directly with a chainstay inset at the shell face, which replaces the
+    centre spacing as an input: positive sits inside the face, negative overhangs it. The
+    centre spacing at the BB becomes a derived number **[U]**.
+  - The overhang is measured as the furthest point of the chainstay's joint on the shell,
+    along the shell's axis, past the face plane **[P]**.
+  - The warning names the overhang in mm and the inputs involved. It shows on the web page,
+    in the app's numbers panel and in the PDF title block, but not on the command line
+    **[U]**. The title block has one warning row today, the only warning rule there is. A
+    change that adds a second rule must extend the block in the same change; until then
+    a second warning is a loud error at PDF time, not overlapping text **[P]**.
+  - In 3D an overhanging chainstay is shown as mitred, not trimmed: its end follows the
+    shell's round past the face, as brazed **[U]**. A flush trim was ruled out (2026-12-02).
+    Because the stays splay outward, they pass the face plane behind the joint even with
+    no overhang. And at a real overhang a flush cut opens the stay's bore.
+  - The default design sits just inside the faces, the equivalent of about 40 mm centre
+    spacing with the other defaults **[U]**. The old default, 48 mm, overhung by 3.3 mm.
+  - The default inset is 0.5 mm **[U]**.
+  - The design file format moves to version 2 with the new input. A version-1 file is
+    refused with the message naming the version. Nothing converts it, because no saved
+    designs need keeping **[P]**.
 
 ### 6.2 Numbers panel
 
@@ -344,7 +379,8 @@ IDs are stable; every test names the requirement it covers.
 
 ### 6.4 Design files and command line
 
-- FR-13. A design is a JSON file: format version, `design_name` (text, FR-15c/FR-20),
+- FR-13. A design is a JSON file: format version (2; other versions are refused, FR-5),
+  `design_name` (text, FR-15c/FR-20),
   layout, every input in 5.2. Neutral
   key names from 5.2, not BikeCAD's, until the BikeCAD format is examined. **[P]**
 - FR-14. `python -m scadbike design.json` writes the PDF next to the JSON, and the STL
@@ -358,7 +394,10 @@ IDs are stable; every test names the requirement it covers.
     Save overwrites `frame.json` and that unsaved panel changes live only in the app.
   - FR-15b. Every number input is a float parameter with `step=0.01` (two decimals for mm
     and degrees; this step sets the precision the design receives), its 5.2 `range`, a
-    `group` from FR-1 and a `description` with the unit. No float without `step`; no
+    `group` from FR-1 and a `description` with the unit. A parameter may carry a short
+    hint (for `cs_inset_bb`: "positive: inside the shell face; negative: overhang"); the
+    description adds it after the label and unit, and the web form shows it in the
+    input's tooltip **[P]**. No float without `step`; no
     `max_length`. Ranges are enforced by FR-5 validation, because the app does not clamp
     loaded values. `layout` uses `options={"diamond": "Diamond", "hellenic": "Hellenic"}`.
     `design_name` is a text parameter. PythonSCAD's signature is `add_parameter(name,
@@ -600,6 +639,17 @@ from a link with nothing to install.
       next good update.
     - If the engine stops during a file request, the engine's "stopped unexpectedly" view
       with Retry is the message, and the button returns to idle.
+  - Design warnings (FR-5) **[P]**:
+    - The bridge's update reply carries `warnings` (message strings; empty without a frame).
+    - The page shows them in an amber note under the drawing (`role="status"`), one
+      `Warning: <message>` line each.
+    - The drawings and downloads stay live.
+    - The note clears on the next reply without warnings, and on an internal error.
+    - A reply carrying both problems and warnings breaks the contract and shows as an
+      internal error.
+    - So does a failed update reply (`ok: false`) that is anything but exactly
+      `{id, ok, error}`.
+    - An input's tooltip shows its range, then its hint (FR-15b) on its own line.
 - FR-31. Autosave **[P]**:
   - After every change the form's values are kept in the browser's `localStorage` under the
     key `scadbike.values`, valid or not. Nothing is sent to a server.
@@ -706,6 +756,9 @@ from a link with nothing to install.
 
 ## 7. Testing **[U]** (method agreed) / **[P]** (detail)
 
+- **Temporary files** **[U]**: tests write their temporary files under the repository's
+  git-ignored `tmp/` (pytest's `--basetemp=tmp/pytest`, run from the repository root),
+  never under the system's `/tmp`.
 - **Reference frames** **[U]**: published manufacturer geometry charts that give both
   builder numbers and stack/reach, plus hand-worked examples for a diamond and a Hellenic
   frame (no published Hellenic chart is available). Stored with their sources in

@@ -14,11 +14,13 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pdf_tools
 import pytest
+from test_warnings import FLOATING
 
 from data.reference_frames import HW1, HW2, PUBLISHED_FRAMES, actual_top_tube
 from scadbike import cli
-from scadbike.design_io import to_json
+from scadbike.design_io import FORMAT_VERSION, to_json
 from scadbike.outputs import check_pdf
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -38,7 +40,7 @@ def write_design(path: Path, values: dict) -> Path:
 
 def write_raw(path: Path, values: dict, **top) -> Path:
     """A design document written without validation, for invalid inputs."""
-    doc = {"format_version": 1, "values": values, **top}
+    doc = {"format_version": FORMAT_VERSION, "values": values, **top}
     path.write_text(json.dumps(doc))
     return path
 
@@ -60,6 +62,19 @@ def test_hw1_writes_checked_pdf_and_skips_stl_on_request(tmp_path):
     assert "sample.pdf" in result.stdout
 
 
+def test_cli_prints_no_warning(tmp_path):
+    """FR-5, FR-14: a design warning (HW-1's chainstays overhang the BB shell faces) is
+    not printed on the command line, on either stream. The design still builds: exit 0,
+    and the PDF it writes carries the warning in its title block."""
+    design = write_design(tmp_path / "sample.scadbike.json", HW1["values"])
+    result = run(design, "--no-stl")
+    assert result.returncode == 0, result.stderr
+    assert "Warning" not in result.stdout and "Warning" not in result.stderr
+    check_pdf(tmp_path / "sample.pdf", 3)
+    assert ("Warning: Chainstays overhang the BB shell faces by 2.98 mm (cs_inset_bb)."
+            in pdf_tools.text(tmp_path / "sample.pdf", 1))
+
+
 def test_plain_json_name_gives_same_base(tmp_path):
     """FR-14: a design named design.json writes design.pdf beside it."""
     design = write_design(tmp_path / "design.json", HW2["values"])
@@ -79,6 +94,24 @@ def test_hw1_writes_checked_stl(tmp_path):
     assert files(tmp_path) == ["sample.pdf", "sample.scadbike.json", "sample.stl"]
     check_pdf(tmp_path / "sample.pdf", 3)
     check_stl(tmp_path / "sample.stl")
+
+
+@pytest.mark.pythonscad
+def test_floating_chainstay_writes_pdf_and_stl(tmp_path):
+    """FR-5, FR-14: a design whose chainstays' whole joint lies past the BB shell faces
+    (test_warnings.FLOATING: 19 mm chainstays at inset -20) is warned, not refused. The
+    command line exits 0 and writes the PDF and the STL, which pass their checks; the PDF's
+    title block carries the 20.00 mm overhang warning, and the command line prints none."""
+    from scadbike_3d.stl import check_stl
+    design = write_design(tmp_path / "floating.scadbike.json", FLOATING)
+    result = run(design)
+    assert result.returncode == 0, result.stderr
+    assert files(tmp_path) == ["floating.pdf", "floating.scadbike.json", "floating.stl"]
+    check_pdf(tmp_path / "floating.pdf", 3)
+    check_stl(tmp_path / "floating.stl")
+    assert "Warning" not in result.stdout and "Warning" not in result.stderr
+    assert ("Warning: Chainstays overhang the BB shell faces by 20.00 mm (cs_inset_bb)."
+            in pdf_tools.text(tmp_path / "floating.pdf", 1))
 
 
 def test_without_pythonscad_writes_pdf_and_says_stl_skipped(tmp_path):
@@ -301,7 +334,7 @@ def test_to_app_checks_format_version_and_does_not_copy_it(tmp_path):
     """FR-15d: the format version is checked (a wrong one is refused) and never copied
     into the set."""
     design = tmp_path / "p.json"
-    design.write_text(json.dumps({"format_version": 2, "values": two_decimals()}))
+    design.write_text(json.dumps({"format_version": 1, "values": two_decimals()}))
     _refused(tmp_path, design, app_file(tmp_path), "format_version")
     design = write_design(tmp_path / "ok.json", two_decimals())
     frame = app_file(tmp_path)
@@ -351,7 +384,7 @@ EVERY_FAULT = {"head_angle": 95, "top_tube_wall": 5.0, "top_tube_od": 10.0,
 def test_design_from_text_matches_read_design(tmp_path):
     """FR-14, FR-16: design_from_text gives the problems read_design gives for a file
     with that text, and a frame and values for a valid text."""
-    text = json.dumps({"format_version": 1, "values": two_decimals(**EVERY_FAULT)})
+    text = json.dumps({"format_version": FORMAT_VERSION, "values": two_decimals(**EVERY_FAULT)})
     path = tmp_path / "p.json"
     path.write_text(text)
     frame, values, problems = cli.design_from_text(text)
@@ -441,7 +474,7 @@ def test_to_app_non_numbers_do_not_crash_decimal_check(tmp_path):
     decimal check skips them instead of crashing."""
     design = tmp_path / "p.json"
     values = two_decimals(fork_rake="abc", bb_drop=True)
-    text = json.dumps({"format_version": 1, "values": values})
+    text = json.dumps({"format_version": FORMAT_VERSION, "values": values})
     text = text.replace('"seat_angle": 73.25', '"seat_angle": NaN')
     text = text.replace('"head_angle": 72.0', '"head_angle": Infinity')
     text = text.replace('"lower_stack": 12.0', '"lower_stack": 1' + "0" * 400)

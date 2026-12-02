@@ -25,7 +25,8 @@ scadbike = "scadbike.cli:main"
 include = ["scadbike*", "scadbike_3d*", "scadbike_app*", "scadbike_web*"]
 
 [tool.pytest.ini_options]
-addopts = "-m 'not app and not web'"
+# Run from the repository root: temporary test files go in its git-ignored tmp/, not /tmp.
+addopts = "-m 'not app and not web' --basetemp=tmp/pytest"
 testpaths = ["tests"]
 markers = [
     "app: needs the PythonSCAD AppImage and Xvfb",

@@ -4,8 +4,9 @@
 """The read-only "Frame numbers" dock (FR-5, FR-6, FR-7) and showing the Customizer (FR-15f).
 
 Qt is touched only from the design's own run, never from a Qt callback: the app crashes
-with a GIL error otherwise (PRD 3). The text is built by `scadbike.numbers.numbers_text`,
-which is pure and shared with the web page.
+with a GIL error otherwise (PRD 3). The text is `dock_text`: the numbers (or problems) from
+`scadbike.numbers.numbers_text`, which is pure and shared with the web page, then the
+design warnings (FR-5).
 
 Test log (for the app end-to-end tests only): with the environment variable
 SCADBIKE_TEST_LOG=1, `show_numbers` also writes what a person would see, as JSON, to
@@ -22,7 +23,11 @@ import time
 from pathlib import Path
 
 from scadbike.model import Frame
-from scadbike.numbers import INVALID_HEADING, numbers_text  # noqa: F401 (also the dock's API)
+from scadbike.numbers import (  # noqa: F401 (also the dock's API)
+    INVALID_HEADING,
+    numbers_text,
+    warnings_text,
+)
 from scadbike.validate import Problem
 
 DOCK_NAME = "scadbike_numbers"
@@ -44,6 +49,13 @@ def test_log_path(folder: Path, environ=os.environ) -> Path | None:
     return Path(folder) / TEST_LOG_NAME if environ.get(TEST_LOG_ENV) == "1" else None
 
 
+def dock_text(frame: Frame | None, problems: list[Problem]) -> str:
+    """What the dock shows (FR-5, FR-6): `numbers_text`, then a newline and one "Warning:
+    <message>" line per design warning, only when there are warnings."""
+    text, warnings = numbers_text(frame, problems), warnings_text(frame)
+    return f"{text}\n{warnings}" if warnings else text
+
+
 def show_numbers(frame: Frame | None, problems: list[Problem], folder: Path) -> None:
     """Find or create the dock and set its one read-only label (FR-7). `folder` is the
     design folder; it is used only for the test log."""
@@ -59,7 +71,7 @@ def show_numbers(frame: Frame | None, problems: list[Problem], folder: Path) -> 
         label.setWordWrap(True)
         dock.setWidget(label)
         window.addDockWidget(QtCore.Qt.DockWidgetArea.RightDockWidgetArea, dock)
-    dock.widget().setText(numbers_text(frame, problems))
+    dock.widget().setText(dock_text(frame, problems))
     dock.show()
     log = test_log_path(folder)
     if log is not None:

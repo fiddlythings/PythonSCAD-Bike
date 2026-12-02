@@ -71,7 +71,7 @@ def test_groups_and_units_in_labels():
     for (name, _default, kw), p in zip(fake.calls, PARAMS):
         assert kw["group"] == p.group and kw["group"] in GROUPS, name
         assert kw["description"].startswith(p.label), name
-        if p.unit:
+        if p.unit and p.hint is None:
             assert kw["description"] == f"{p.label} ({p.unit})", name
 
 
@@ -80,6 +80,15 @@ def test_head_angle_label():
     fake, _ = _calls()
     kw = {c[0]: c[2] for c in fake.calls}["head_angle"]
     assert kw["description"] == "Head tube angle (deg)"
+
+
+def test_inset_label_carries_its_hint():
+    """FR-15b, FR-5: a parameter's hint follows its label and unit, after "; ", so the
+    panel says which sign of the chainstay inset is an overhang."""
+    fake, _ = _calls()
+    kw = {c[0]: c[2] for c in fake.calls}["cs_inset_bb"]
+    assert kw["description"] == ("Chainstay inset at BB shell face (mm); positive: inside "
+                                 "the shell face; negative: overhang")
 
 
 def test_number_calls_are_float_step_range():
@@ -151,6 +160,22 @@ def test_dock_shows_every_number_with_unit():
         assert line in lines, key
         expected.add(line)
     assert len(lines) == len(expected)  # nothing extra or substituted
+
+
+def test_dock_text_shows_warning():
+    """FR-5, FR-6: the dock shows the numbers, then a newline and one "Warning: <message>"
+    line per design warning (HW-1: chainstays overhanging the BB shell); without warnings
+    (the defaults) or with invalid input, exactly what it showed before."""
+    frame, problems = check(dict(HW1["values"]))
+    assert dock.dock_text(frame, problems) == (
+        dock.numbers_text(frame, problems) + "\nWarning: Chainstays overhang the BB shell "
+        "faces by 2.98 mm (cs_inset_bb).")
+    frame, problems = check(defaults())
+    assert dock.dock_text(frame, problems) == dock.numbers_text(frame, problems)
+    assert "Warning" not in dock.dock_text(frame, problems)
+    frame, problems = check(dict(HW1["values"], head_angle=95.0))
+    assert frame is None
+    assert dock.dock_text(frame, problems) == dock.numbers_text(frame, problems)
 
 
 def test_dock_shows_problems_instead_of_numbers():
@@ -341,7 +366,7 @@ def test_render_writes_three_checked_files(tmp_path):
     json_path, pdf, stl = render.output_paths(tmp_path, "Test frame")
     assert lines == [f"Render: wrote {json_path}, {pdf}, {stl}"]
     assert design_io.load(json_path) == values
-    assert json.loads(json_path.read_text())["format_version"] == 1
+    assert json.loads(json_path.read_text())["format_version"] == 2
     check_pdf(pdf, 3)
     assert stl.stat().st_size > 0
     assert sorted(p.name for p in tmp_path.iterdir()) == sorted(

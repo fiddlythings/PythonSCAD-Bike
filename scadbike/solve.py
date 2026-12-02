@@ -9,6 +9,7 @@ Angles in the inputs are degrees from horizontal.
 
 import math
 
+from .bb_joint import spacing_for_inset
 from .dropouts import plate_mid
 from .layouts import LAYOUTS, along
 from .model import Frame, SolveError, Tube, Vec3
@@ -140,15 +141,21 @@ def _layout(v: dict):
 
 
 def _add_3d(v: dict, nodes: dict, tubes: list, numbers: dict) -> None:
-    """Add the left/right rear triangle, fork blades and steerer (PRD 5.4)."""
+    """Add the left/right rear triangle, fork blades and steerer (PRD 5.4). The chainstay
+    spacing at the BB is the one that gives cs_inset_bb (derived number cs_spacing_bb, PRD
+    5.3); a SolveError when no spacing gives it."""
     nodes["ss_top"] = _layout(v).stay_top(nodes, v)
+    numbers["cs_spacing_bb"] = spacing_for_inset(
+        v["cs_inset_bb"], bb=nodes["bb"], rear_axle=nodes["rear_axle"],
+        cs_spacing_dropout=v["cs_spacing_dropout"], chainstay_od=v["chainstay_od"],
+        bb_shell_od=v["bb_shell_od"], bb_shell_width=v["bb_shell_width"])
 
     def pair(base: str, point: Vec3, spacing: float) -> None:
         x, _, z = point
         nodes[f"{base}_l"] = (x, spacing / 2, z)
         nodes[f"{base}_r"] = (x, -spacing / 2, z)
 
-    pair("cs_bb", nodes["bb"], v["cs_spacing_bb"])
+    pair("cs_bb", nodes["bb"], numbers["cs_spacing_bb"])
     pair("cs_dropout", nodes["rear_axle"], v["cs_spacing_dropout"])
     pair("ss_top", nodes["ss_top"], v["ss_spacing_top"])
     pair("ss_dropout", nodes["rear_axle"], v["ss_spacing_dropout"])

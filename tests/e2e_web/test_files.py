@@ -387,8 +387,26 @@ def _five_mb(tmp_path) -> Path:
     return path
 
 
-@pytest.mark.parametrize("make", [_three_decimals, _not_json, _app_file, _empty, _five_mb],
-                         ids=["three-decimals", "not-json", "app-frame-json", "empty", "5-mb"])
+# The values of design format version 1, as a file or the page's autosave held them: the
+# centre spacing at the BB (its old default, 48) where the inset is now.
+VERSION_1_VALUES = {**{k: v for k, v in defaults().items() if k != "cs_inset_bb"},
+                    "cs_spacing_bb": 48.0}
+
+
+def _version_1(tmp_path) -> Path:
+    """A design file of format version 1 (FR-13, FR-5): refused with the message naming the
+    version, never read with the default inset."""
+    path = tmp_path / "old.scadbike.json"
+    text = json.dumps({"format_version": 1, "values": VERSION_1_VALUES}, indent=2)
+    path.write_text(text, encoding="utf-8")
+    assert "format_version: expected 2, got 1" in design_from_text(text)[2]
+    return path
+
+
+@pytest.mark.parametrize("make", [_three_decimals, _not_json, _app_file, _empty, _five_mb,
+                                  _version_1],
+                         ids=["three-decimals", "not-json", "app-frame-json", "empty", "5-mb",
+                              "version-1"])
 def test_load_refusals(page, site, tmp_path, make):
     """FR-30, FR-15b: a file that is not a valid design is refused. Its problems show, as the
     core words them, under "Could not load <file name>:"; every input is unchanged; and the
@@ -506,6 +524,31 @@ def test_autosave_unreadable(page, site, tmp_path, text, then):
         load(page, design)
         wait_text(page, "#numbers", core_text(values))
         expect(note).to_be_hidden()
+
+
+@pytest.mark.parametrize("payload", [
+    VERSION_1_VALUES,
+    {"format_version": 1, "values": VERSION_1_VALUES},
+], ids=["version-1-values", "version-1-design"])
+def test_old_autosave_dropped_with_note(page, site, payload):
+    """FR-31, FR-5: values autosaved before the inset replaced the centre spacing at the BB
+    (design format version 1, with `cs_spacing_bb`), whether as the form's values or as a
+    version-1 design, fail the format check. They are dropped with the note "Saved values
+    were unreadable; defaults restored", never read with the default inset in silence: the
+    form shows the defaults, which are stored, and once the engine is ready the numbers are
+    the defaults' with no warning."""
+    page.goto(site)
+    page.wait_for_selector("#inputs details")
+    page.evaluate("([key, text]) => localStorage.setItem(key, text)", [STORE, json.dumps(payload)])
+    page.reload()
+    expect(page.get_by_text(UNREADABLE)).to_be_visible()
+    page.wait_for_selector("#inputs details")
+    assert shown(page) == as_shown(defaults())
+    assert stored(page) == defaults()
+    wait_ready(page)
+    wait_text(page, "#numbers", core_text(defaults()))
+    expect(page.locator("#warnings")).to_be_attached()
+    expect(page.locator("#warnings")).to_be_hidden()
 
 
 # Storage that is full (setItem throws), or blocked altogether (reading localStorage

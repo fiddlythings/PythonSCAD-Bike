@@ -21,7 +21,7 @@ TUBE_NAMES = [
     for part in ("od", "wall")
 ] + ["bb_shell_od", "bb_shell_width"]
 REAR_FORK_NAMES = [
-    "rear_old", "front_old", "cs_spacing_bb", "cs_spacing_dropout",
+    "rear_old", "front_old", "cs_inset_bb", "cs_spacing_dropout",
     "ss_spacing_dropout", "ss_spacing_top", "fork_blade_spacing_crown",
     "steerer_length_above", "dropout_thickness",
 ]
@@ -144,7 +144,9 @@ EXPECTED = {
     "bb_shell_width": (68.0, 60, 120, "Tubes"),
     "rear_old": (135, 90, 200, "Rear triangle"),
     "front_old": (100, 90, 200, "Front end"),
-    "cs_spacing_bb": (48, 10, 120, "Rear triangle"),
+    # FR-5: the chainstay inset at the BB shell face replaces the centre spacing there,
+    # which is derived (PRD 5.3, 5.4).
+    "cs_inset_bb": (0.5, -20, 30, "Rear triangle"),
     # FR-11: rear O.L.D. + plate thickness, the stay ends on the plate mid-plane
     "cs_spacing_dropout": (141, 60, 200, "Rear triangle"),
     "ss_spacing_dropout": (141, 60, 200, "Rear triangle"),
@@ -182,3 +184,20 @@ def test_every_default_range_group(name):
     default, lo, hi, group = EXPECTED[name]
     p = params.by_name(name)
     assert (p.default, p.minimum, p.maximum, p.group) == (default, lo, hi, group)
+
+
+def test_chainstay_inset_replaces_spacing_input():
+    """FR-5, PRD 5.2: the chainstay inset at the BB shell face is an input, "Chainstay inset
+    at BB shell face" in mm, with a hint giving its sign; the centre spacing at the BB is
+    no longer an input (it is derived, PRD 5.3)."""
+    p = params.by_name("cs_inset_bb")
+    assert (p.label, p.unit, p.default, p.minimum, p.maximum, p.step, p.group) == (
+        "Chainstay inset at BB shell face", "mm", 0.5, -20, 30, 0.01, "Rear triangle")
+    assert p.hint == "positive: inside the shell face; negative: overhang"
+    with pytest.raises(KeyError):
+        params.by_name("cs_spacing_bb")
+
+
+def test_only_the_inset_has_a_hint():
+    """FR-15b: a hint is optional; only cs_inset_bb, whose sign needs explaining, has one."""
+    assert [p.name for p in params.PARAMS if p.hint is not None] == ["cs_inset_bb"]
