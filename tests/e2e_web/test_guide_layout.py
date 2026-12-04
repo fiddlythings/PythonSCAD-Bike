@@ -44,9 +44,9 @@ RELEASE = json.loads((REPO / "web" / "engine.lock.json").read_text())["release"]
 # FR-33: the footer's links, by name: the repository, the licence, the source of the engine
 # served at its release tag (FR-34), and the mitre-template generator of PRD section 2.
 LINKS = {
-    "Source": "https://github.com/fiddlythings/sketchabike-cad",
+    "Source": "https://github.com/sketchabike/sketchabike-cad",
     "Licence: GPL-2.0-or-later":
-        "https://github.com/fiddlythings/sketchabike-cad/blob/main/LICENSE",
+        "https://github.com/sketchabike/sketchabike-cad/blob/main/LICENSE",
     "PythonSCAD source (GPL-2.0)": f"{PYTHONSCAD}/tree/{RELEASE}",
     "Mitre templates": "https://miter.sketchabike.com/",
 }

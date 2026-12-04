@@ -185,7 +185,7 @@ Requirements:
 - Tested on Linux only. Windows and macOS are untested.
 
 ```
-git clone https://github.com/fiddlythings/sketchabike-cad
+git clone https://github.com/sketchabike/sketchabike-cad
 cd sketchabike-cad
 python -m sabcad --help       # run it from the repository folder, or:
 pip install .                 # a `sabcad` command, PDF only
