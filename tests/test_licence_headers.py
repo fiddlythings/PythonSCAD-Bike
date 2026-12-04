@@ -86,10 +86,10 @@ def test_every_repository_file_is_classified():
         if form:
             sources.append(name)
     assert unknown == []
-    for kind in ("scadbike/cli.py", "scadbike_app/panel.py", "scadbike_web/bridge.py",
+    for kind in ("sabcad/cli.py", "sabcad_web/bridge.py",
                  "tools/build_web.py", "tests/test_cli.py", "tests/e2e_web/conftest.py",
                  "web/app.js", "web/index.html", "web/guide.html", "web/style.css",
-                 "deploy/Caddyfile.static", "deploy/scadbike-web.Containerfile"):
+                 "deploy/Caddyfile.static", "deploy/sabcad-web.Containerfile"):
         assert kind in sources
 
 
@@ -106,3 +106,10 @@ def test_source_files_start_with_licence_lines():
         [f"{len(missing)} source files lack a licence line:"]
         + [f"{name}: lacks {' and '.join(repr(line) for line in lines)}"
            for name, lines in missing.items()])
+
+
+def test_no_svg_in_repository():
+    """PRD FR-11, our own shapes: no SVG file is in the repository, tracked or untracked
+    and not ignored, so no reference drawing or traced outline enters it."""
+    svgs = [name for name in repository_files() if name.lower().endswith(".svg")]
+    assert svgs == []

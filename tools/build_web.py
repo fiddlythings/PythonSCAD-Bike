@@ -6,8 +6,8 @@
 Usage: python tools/build_web.py [--out dist/web]
 
 The engine is an upstream PythonSCAD release, pinned in web/engine.lock.json. Its three
-files come from, in order: the `engine_dir` argument, $SCADBIKE_ENGINE_DIR, the cache
-~/.cache/scadbike/engine/<sha256 of the wasm>/, then the release's WebAssembly zip, which
+files come from, in order: the `engine_dir` argument, $SABCAD_ENGINE_DIR, the cache
+~/.cache/sabcad/engine/<sha256 of the wasm>/, then the release's WebAssembly zip, which
 is downloaded, checked against the lock's sha256, and from which exactly the three files
 are read by name into that cache. Every file is verified against the lock; on any mismatch
 the build raises BuildError and writes nothing. Everything it writes is readable by a web
@@ -33,12 +33,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-import scadbike  # noqa: E402
-from scadbike.params import GROUPS, PARAMS  # noqa: E402
+import sabcad  # noqa: E402
+from sabcad.params import GROUPS, PARAMS  # noqa: E402
 
 WEB = ROOT / "web"
 LOCK = "engine.lock.json"
-PACKAGES = ("scadbike", "scadbike_3d", "scadbike_web")
+PACKAGES = ("sabcad", "sabcad_3d", "sabcad_web")
 ENGINE_WASM = "pythonscad.wasm"
 ENGINE_FILES = ("pythonscad.js", "pythonscad.wasm", "pythonscad.data")
 LARGE_BYTES = 100_000  # FR-34: files of 100 KB or more get compressed siblings
@@ -95,7 +95,7 @@ def _download(url: str) -> tuple[bytes, str]:
 
 def _cache_dir(lock: dict) -> Path:
     wasm = next(f for f in lock["files"] if f["name"] == ENGINE_WASM)
-    return Path.home() / ".cache" / "scadbike" / "engine" / wasm["sha256"]
+    return Path.home() / ".cache" / "sabcad" / "engine" / wasm["sha256"]
 
 
 def _engine_from_zip(lock: dict, cache: Path) -> dict:
@@ -143,7 +143,7 @@ def _fetch_into_cache(lock: dict) -> Path:
 def _engine_source(engine_dir: Path | None, lock: dict) -> Path:
     if engine_dir is not None:
         return Path(engine_dir)
-    env = os.environ.get("SCADBIKE_ENGINE_DIR")
+    env = os.environ.get("SABCAD_ENGINE_DIR")
     if env:
         return Path(env)
     return _fetch_into_cache(lock)
@@ -213,7 +213,9 @@ def _params_json() -> dict:
             {"name": p.name, "label": p.label, "unit": p.unit, "default": p.default,
              "minimum": p.minimum, "maximum": p.maximum, "step": p.step,
              "group": p.group,
-             "choices": list(p.choices) if p.choices else None, "hint": p.hint}
+             "choices": list(p.choices) if p.choices else None,
+             "choice_labels": list(p.choice_labels) if p.choice_labels else None,
+             "hint": p.hint}
             for p in PARAMS
         ],
         "groups": list(GROUPS),
@@ -272,7 +274,7 @@ def _assemble(tmp: Path, source: Path, lock: dict, files: list[str]) -> None:
     _write_json(tmp / "py" / "manifest.json", {"files": files})
     _write_json(tmp / "params.json", _params_json())
     _write_json(tmp / "version.json", {
-        "scadbike": scadbike.__version__,
+        "sabcad": sabcad.__version__,
         "engine": {
             "source": lock["upstream"],
             "release": lock["release"],
@@ -330,7 +332,7 @@ def build(out: Path, engine_dir: Path | None = None, lock: dict | None = None) -
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Build the SCAD-Bike web site.")
+    ap = argparse.ArgumentParser(description="Build the Sketch-A-Bike CAD web site.")
     ap.add_argument("--out", type=Path, default=ROOT / "dist" / "web")
     args = ap.parse_args(argv)
     try:

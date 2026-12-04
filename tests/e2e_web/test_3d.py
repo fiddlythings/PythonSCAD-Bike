@@ -22,8 +22,8 @@ from conftest import (FILE_FAULTS, FRAME, STL_TIMEOUT_MS, core_text, download, f
                       retype, screenshot, serve_bridge, slow, wait_text)
 from playwright.sync_api import expect
 
-from scadbike.params import defaults
-from scadbike_3d.stl import check_stl
+from sabcad.params import defaults
+from sabcad_3d.stl import check_stl
 
 pytestmark = pytest.mark.web
 

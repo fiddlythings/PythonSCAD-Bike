@@ -3,7 +3,7 @@
 The web version is a static site. `tools/build_web.py` writes it to `dist/web/`;
 this folder holds a container that serves it:
 
-- `scadbike-web.Containerfile`: Caddy (`caddy:2-alpine`, pinned by digest) with
+- `sabcad-web.Containerfile`: Caddy (`caddy:2-alpine`, pinned by digest) with
   `dist/web/` in `/srv`, run as the unprivileged user `caddy`;
 - `Caddyfile.static`: its configuration, plain HTTP on port 8080.
 
@@ -16,17 +16,17 @@ uv run python tools/build_web.py
 ```
 
 This downloads the pinned engine (PythonSCAD v1.2.2's WebAssembly release zip)
-and checks it against `web/engine.lock.json`; set `SCADBIKE_ENGINE_DIR` to a
+and checks it against `web/engine.lock.json`; set `SABCAD_ENGINE_DIR` to a
 folder holding the three engine files to use those instead. The main README's
-"Try it in the browser" has the details.
+"The engine" section has the details.
 
 ## 2. Build and run the image
 
 From the repository root, with podman:
 
 ```
-podman build -f deploy/scadbike-web.Containerfile -t scadbike-web .
-podman run -d --name scadbike-web -p 127.0.0.1:8080:8080 scadbike-web
+podman build -f deploy/sabcad-web.Containerfile -t sabcad-web .
+podman run -d --name sabcad-web -p 127.0.0.1:8080:8080 sabcad-web
 ```
 
 Docker takes the same commands (`docker build ...`, `docker run ...`). The image
@@ -43,7 +43,7 @@ proxy in front of port 8080 and pass its replies through unchanged. With Caddy,
 for example:
 
 ```
-scadbike.example.org {
+sabcad.example.org {
 	reverse_proxy 127.0.0.1:8080
 }
 ```
@@ -77,7 +77,7 @@ Serve `dist/web/` with:
 The web test suite runs against any copy, given its address:
 
 ```
-SCADBIKE_WEB_URL=http://127.0.0.1:8080/ uv run --extra dev pytest -m web tests/e2e_web
+SABCAD_WEB_URL=http://127.0.0.1:8080/ uv run --extra dev pytest -m web tests/e2e_web
 ```
 
 Besides the browser tests, this checks the server's replies: the types,

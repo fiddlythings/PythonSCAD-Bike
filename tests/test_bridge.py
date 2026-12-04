@@ -6,19 +6,44 @@ FR-32 (internal errors reported, never raised)."""
 
 import json
 
+import pdf_tools
 import pytest
 
-from scadbike.cli import design_from_text
-from scadbike.design_io import FORMAT_VERSION, to_json
-from scadbike.drawing.sheet import make_pdf
-from scadbike.drawing.rear import rear_views
-from scadbike.drawing.side import side_view
-from scadbike.drawing.svg import combine_views, view_svg
-from scadbike.params import defaults
-from scadbike.validate import Problem, check, safe_name
-from scadbike.numbers import INVALID_HEADING, numbers_text
-from scadbike_web.bridge import SCREEN_MARGIN, call
+from sabcad.cli import design_from_text
+from sabcad.design_io import FORMAT_VERSION, to_json
+from sabcad.drawing.sheet import make_pdf
+from sabcad.drawing.rear import rear_views
+from sabcad.drawing.side import side_view
+from sabcad.drawing.svg import combine_views, view_svg
+from sabcad.model import warning_line
+from sabcad.params import defaults
+from sabcad.validate import Problem, check, safe_name
+from sabcad.numbers import INVALID_HEADING, numbers_text
+from sabcad_web.bridge import SCREEN_MARGIN, call
 from test_cli import EVERY_FAULT, HUGE
+
+
+DEFAULT_NUMBERS = """\
+Stack (mm): 549.9
+Reach (mm): 390.8
+Effective TT (mm): 558.9
+TT slope (deg): 3.5
+Seat tube c-c (mm): 520.0
+Down tube length (mm): 615.4
+Front centre (mm): 598.1
+Wheelbase (mm): 1008.1
+Trail (mm): 63.2
+BB height (mm): 270.0
+Top tube length (mm): 550.0
+Seat tube length (mm): 540.0
+Head tube length (mm): 140.0
+Chainstay tube, true 3D (mm): 423.0
+Chainstay spacing at BB (mm): 40.1
+Seat stay tube, true 3D (mm): 488.3
+Seat stay spacing at top (mm): 28.6
+Seat stay overlap (mm): 8.0
+Fork blade tube, true 3D (mm): 370.4
+Steerer length (mm): 182.0"""
 
 
 def run(tmp_path, **req):
@@ -26,26 +51,22 @@ def run(tmp_path, **req):
     return json.loads((tmp_path / "reply.json").read_text())
 
 
-def test_numbers_text_is_the_apps():
-    """FR-28: the page's numbers text and the app's numbers dock come from one function."""
-    from scadbike_app import dock
-    assert dock.numbers_text is numbers_text
-    assert dock.INVALID_HEADING is INVALID_HEADING
-
-
-def test_update_defaults_matches_dock(tmp_path):
-    """FR-28: numbers are the app's text exactly; the side drawing is the core's."""
+def test_update_defaults_numbers(tmp_path):
+    """FR-28: the numbers text for the defaults is the literal text below; the drawings
+    are the core's."""
     v = defaults()
     frame, problems = check(v)
     reply = run(tmp_path, op="update", values=v)
     assert reply["id"] == 7 and reply["ok"] is True
-    assert reply["numbers_text"] == numbers_text(frame, problems)
+    assert reply["numbers_text"] == DEFAULT_NUMBERS
     assert reply["problems"] == []
     assert reply["side_svg"] == view_svg(side_view(frame, bb_shell_od=v["bb_shell_od"]),
                                          margin=SCREEN_MARGIN)
     assert reply["rear_svg"] == view_svg(combine_views(rear_views(
         frame, rear_old=v["rear_old"], dropout_thickness=v["dropout_thickness"],
-        bb_shell_od=v["bb_shell_od"], bb_shell_width=v["bb_shell_width"])),
+        bb_shell_od=v["bb_shell_od"], bb_shell_width=v["bb_shell_width"],
+        ss_top_style=v["ss_top_style"], ss_cap_angle=v["ss_cap_angle"],
+        rear_dropout=v["rear_dropout"])),
         margin=SCREEN_MARGIN)
 
 
@@ -60,7 +81,9 @@ def test_screen_margin(tmp_path):
     views = {"side_svg": side_view(frame, bb_shell_od=v["bb_shell_od"]),
              "rear_svg": combine_views(rear_views(
                  frame, rear_old=v["rear_old"], dropout_thickness=v["dropout_thickness"],
-                 bb_shell_od=v["bb_shell_od"], bb_shell_width=v["bb_shell_width"]))}
+                 bb_shell_od=v["bb_shell_od"], bb_shell_width=v["bb_shell_width"],
+                 ss_top_style=v["ss_top_style"], ss_cap_angle=v["ss_cap_angle"],
+                 rear_dropout=v["rear_dropout"]))}
     for key, view in views.items():
         xmin, ymin, xmax, ymax = view.bbox()
         box = [float(n) for n in ET.fromstring(reply[key]).get("viewBox").split()]
@@ -69,22 +92,25 @@ def test_screen_margin(tmp_path):
 
 
 def test_update_rear_uses_the_values_given(tmp_path):
-    """FR-28: rear drawing arguments come from the values, not the defaults."""
+    """FR-28: rear drawing arguments come from the values, not the defaults (FR-5a: the
+    seat stay top's cap angle among them)."""
     v = {**defaults(), "rear_old": 142, "dropout_thickness": 8, "bb_shell_width": 73,
          "seat_stay_offset": 40,
          "cs_spacing_dropout": 150, "ss_spacing_dropout": 148, "cs_inset_bb": -1.5,
-         "ss_spacing_top": 32}
+         "ss_overlap": 6.3,  # FR-5a: spacing at the top 28.6 + 16 - 2 x 6.3 = 32
+         "ss_cap_angle": 12.5}
     frame, problems = check(v)
     assert not problems
     reply = run(tmp_path, op="update", values=v)
     assert reply["rear_svg"] == view_svg(combine_views(rear_views(
         frame, rear_old=142, dropout_thickness=8, bb_shell_od=v["bb_shell_od"],
-        bb_shell_width=73)), margin=SCREEN_MARGIN)
+        bb_shell_width=73, ss_top_style="capped", ss_cap_angle=12.5,
+        rear_dropout=v["rear_dropout"])), margin=SCREEN_MARGIN)
     assert reply["rear_svg"] != run(tmp_path, op="update", values=defaults())["rear_svg"]
 
 
 def test_update_invalid(tmp_path):
-    """FR-28, FR-5: a range fault is reported in the app's wording; no drawings."""
+    """FR-28, FR-5: a range fault is reported in the validator's wording; no drawings."""
     v = {**defaults(), "head_angle": 95}
     reply = run(tmp_path, op="update", values=v)
     assert reply["problems"] == [p.message for p in check(v)[1]] != []
@@ -160,6 +186,27 @@ def test_pdf_identical(tmp_path):
     assert (tmp_path / reply["file"]).read_bytes() == make_pdf(check(v)[0], v, "2026-12-01")
 
 
+def test_pdf_with_two_warnings(tmp_path):
+    """FR-30, FR-5a, FR-21, FR-32: a design carrying two warnings, (a) and (b) (butted stays
+    overlapping the seat tube 15 mm: open ends, and crossing by 1.40 mm), gets its PDF, not
+    an internal error: the core's for the same values, byte for byte, with both warning
+    lines in the title block of each of its three pages (Poppler reads them)."""
+    v = {**defaults(), "ss_top_style": "butted", "ss_overlap": 15.0}
+    frame, problems = check(v)
+    assert problems == []
+    lines = [warning_line(w.message) for w in frame.warnings]
+    assert [line[:28] for line in lines] == ["Warning: Butted seat stays o",
+                                             "Warning: The seat stays cros"]
+    reply = run(tmp_path, op="pdf", values=v, today="2026-12-01")
+    assert reply == {"id": 7, "ok": True, "file": "Untitled.pdf"}
+    path = tmp_path / reply["file"]
+    assert path.read_bytes() == make_pdf(frame, v, "2026-12-01")
+    for page in (1, 2, 3):
+        text = " ".join(pdf_tools.text(path, page).split())
+        for line in lines:
+            assert line in text, (page, line)
+
+
 def test_pdf_invalid(tmp_path):
     """FR-30, FR-5: invalid values write no file and list the problems."""
     reply = run(tmp_path, op="pdf", values={**defaults(), "head_angle": 95}, today="2026-12-01")
@@ -173,7 +220,7 @@ def test_pdf_page_too_large_is_a_problem(tmp_path):
     "- " line without the dash) and no file is written."""
     reply = run(tmp_path, op="pdf", values=HUGE, today="2026-12-01")
     assert reply == {"id": 7, "ok": False, "problems": [
-        "PDF not built (PageTooLarge: page would be 5634 x 1901 mm; the limit is "
+        "PDF not built (PageTooLarge: page would be 5795 x 1928 mm; the limit is "
         "5000 mm per side)"]}
     assert [p.name for p in tmp_path.iterdir()] == ["reply.json"]
 
@@ -182,7 +229,7 @@ def test_save_identical(tmp_path):
     """FR-30: the saved file is exactly to_json(values)."""
     v = defaults()
     reply = run(tmp_path, op="save", values=v)
-    assert reply["file"] == safe_name(v["design_name"]) + ".scadbike.json"
+    assert reply["file"] == safe_name(v["design_name"]) + ".sabcad.json"
     assert (tmp_path / reply["file"]).read_text() == to_json(v)
 
 
@@ -209,7 +256,7 @@ def test_load_roundtrip_and_refusals(tmp_path):
 @pytest.mark.pythonscad
 def test_stl(tmp_path):
     """FR-30: the STL passes the same check the command line applies."""
-    from scadbike_3d.stl import check_stl
+    from sabcad_3d.stl import check_stl
     reply = run(tmp_path, op="stl", values=defaults())
     assert reply["file"] == "Untitled.stl"
     check_stl(tmp_path / reply["file"])
@@ -237,3 +284,24 @@ def test_request_without_values_or_id(tmp_path):
     reply = json.loads((tmp_path / "reply.json").read_text())
     assert reply["id"] is None and reply["ok"] is False and reply["error"]
 
+
+
+def test_rear_svg_first_group_is_the_dropout_view(tmp_path):
+    """FR-19, FR-28: the Rear tab's drawing starts with the dropout view, then the plan
+    and the true-length views, 30 mm apart; its first group is `dropoutside`, and the
+    reply's SVG is the core's, for each rear dropout style."""
+    import xml.etree.ElementTree as ET
+    for style in ("vertical_hanger", "vertical", "track", "plate"):
+        v = {**defaults(), "rear_dropout": style}
+        frame, problems = check(v)
+        assert not problems
+        reply = run(tmp_path, op="update", values=v)
+        groups = [g.get("data-tag") for g in ET.fromstring(reply["rear_svg"]).iter(
+            "{http://www.w3.org/2000/svg}g") if g.get("data-tag") in (
+                "dropoutside", "plan", "chainstaytrue", "seatstaytrue")]
+        assert groups == ["dropoutside", "plan", "chainstaytrue", "seatstaytrue"], style
+        assert reply["rear_svg"] == view_svg(combine_views(rear_views(
+            frame, rear_old=v["rear_old"], dropout_thickness=v["dropout_thickness"],
+            bb_shell_od=v["bb_shell_od"], bb_shell_width=v["bb_shell_width"],
+            ss_top_style=v["ss_top_style"], ss_cap_angle=v["ss_cap_angle"],
+            rear_dropout=style)), margin=SCREEN_MARGIN), style

@@ -3,7 +3,7 @@
 
 """Design warnings (FR-5): not invalid, but warned. A chainstay that overhangs the BB shell
 faces still gives a frame; `check()` attaches the warning to it. Where the warning shows:
-the PDF title block (test_pdf), the app's numbers dock (test_panel), never the command
+the PDF title block (test_pdf), the web page's problem list (test_bridge), never the command
 line (test_cli)."""
 
 import math
@@ -11,10 +11,10 @@ import math
 import pytest
 
 from data.reference_frames import HW1, HW2
-from scadbike.model import DesignWarning
-from scadbike.numbers import warnings_text
-from scadbike.params import defaults
-from scadbike.validate import check
+from sabcad.model import DesignWarning
+from sabcad.numbers import warnings_text
+from sabcad.params import defaults
+from sabcad.validate import check
 
 HW_OVERHANG = DesignWarning(
     ("cs_inset_bb",), "Chainstays overhang the BB shell faces by 2.98 mm (cs_inset_bb).")
@@ -113,3 +113,81 @@ def test_floating_chainstay_warned_not_refused():
     nearest, furthest = _joint_y_range(frame, FLOATING)
     assert furthest == pytest.approx(face - FLOATING["cs_inset_bb"], abs=1e-3)
     assert nearest > face, "the whole joint lies past the face: the stay does not touch"
+
+
+# --- FR-5a: seat stay tops -------------------------------------------------------------
+
+def _partial(overlap: str, tube: str = "seat tube") -> DesignWarning:
+    """Warning (a), its text exactly (FR-5a)."""
+    return DesignWarning(("ss_overlap", "ss_top_style", "seat_stay_od"),
+                         f"Butted seat stays overlap the {tube} by only {overlap} mm of their "
+                         f"16.00 mm diameter: their ends are open past it (ss_overlap, "
+                         f"ss_top_style, seat_stay_od).")
+
+
+def _cross(by: str) -> DesignWarning:
+    """Warning (b), crossing, its text exactly (FR-5a): on a diamond it names the seat
+    tube's OD, which with the overlap sets the crossing."""
+    return DesignWarning(("ss_overlap", "seat_tube_od"),
+                         f"The seat stays cross by {by} mm at the top (ss_overlap, "
+                         f"seat_tube_od).")
+
+
+def _warnings(**changes) -> tuple[DesignWarning, ...]:
+    frame, problems = check(dict(defaults(), **changes))
+    assert problems == [], problems
+    return frame.warnings
+
+
+def test_no_stay_top_warning_at_the_defaults():
+    """FR-5a: the default tops (overlap 8, capped) are neither butted nor meeting, on both
+    layouts."""
+    for layout in ("diamond", "hellenic"):
+        assert _warnings(layout=layout) == ()
+
+
+def test_butted_partial_overlap_warned():
+    """FR-5a: butted stays overlapping the seat tube by 12 of their 16 mm are open past it:
+    warning (a) only, since the spacing 20.6 leaves the stays 4.6 mm apart. Capped, the same
+    overlap is not warned."""
+    assert _warnings(ss_top_style="butted", ss_overlap=12.0) == (_partial("12.00"),)
+    assert _warnings(ss_overlap=12.0) == ()
+
+
+def test_stays_cross_warned():
+    """FR-5a: overlap 16 gives spacing 12.6, so the 16 mm stays cross by 3.40 mm at the top:
+    warning (b). Capped, and at full overlap, there is no warning (a)."""
+    assert _warnings(ss_overlap=16.0) == (_cross("3.40"),)
+
+
+def test_butted_open_past_the_far_side_warned():
+    """FR-5a: warning (a) counts the overlap on either side of the tube. Butted at overlap 30
+    on the default diamond, each 16 mm stay passes the 28.6 mm seat tube's far side and
+    keeps only 28.6 + 16 - 30 = 14.60 mm inside it: (a) quoting 14.60, then (b), the stays
+    crossing by 2 x 30 - 28.6 = 31.40 mm. At 16 and at 28.6 the whole stay is inside the
+    tube: (b) only, crossing by 3.40 and 28.60 mm."""
+    assert _warnings(ss_top_style="butted", ss_overlap=30.0) == (_partial("14.60"),
+                                                                  _cross("31.40"))
+    assert _warnings(ss_top_style="butted", ss_overlap=16.0) == (_cross("3.40"),)
+    assert _warnings(ss_top_style="butted", ss_overlap=28.6) == (_cross("28.60"),)
+
+
+def test_both_stay_top_warnings_in_order():
+    """FR-5a: butted at overlap 15 (spacing 14.6) is both: (a) by only 15.00 mm, then (b)
+    crossing by 1.40 mm."""
+    assert _warnings(ss_top_style="butted", ss_overlap=15.0) == (_partial("15.00"),
+                                                                  _cross("1.40"))
+
+
+def test_all_three_warnings_in_order():
+    """FR-5, FR-5a: with the chainstays overhanging too (HW-1, inset -2.98) the warnings come
+    in the order chainstay overhang, (a), (b)."""
+    frame, problems = check(dict(HW1["values"], ss_top_style="butted", ss_overlap=15.0))
+    assert problems == []
+    assert frame.warnings == (HW_OVERHANG, _partial("15.00"), _cross("1.40"))
+
+
+def test_hellenic_warning_names_top_tube():
+    """FR-5a: on a Hellenic the stays join the top tube, so warning (a) says "top tube"."""
+    assert _warnings(layout="hellenic", ss_top_style="butted", ss_overlap=12.0) == (
+        _partial("12.00", "top tube"),)

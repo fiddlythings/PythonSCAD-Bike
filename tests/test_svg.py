@@ -10,9 +10,10 @@ from collections import Counter
 
 import pdf_tools
 import pytest
+from test_rear_page import DROPOUT_CASES, STAY_TOP_CASES, views_of
 from test_side_page import CASES as SIDE_CASES
 
-from scadbike.drawing.primitives import (
+from sabcad.drawing.primitives import (
     Arc,
     Circle,
     Line,
@@ -24,13 +25,13 @@ from scadbike.drawing.primitives import (
     text_start,
     text_width,
 )
-from scadbike.drawing.rear import rear_views
-from scadbike.drawing.side import side_view
-from scadbike.drawing.svg import combine_views, view_svg
-from scadbike.params import defaults
-from scadbike.pdf.writer import DASHES_MM, WIDTHS_MM
-from scadbike.solve import solve
-from scadbike.validate import check
+from sabcad.drawing.rear import rear_views
+from sabcad.drawing.side import side_view
+from sabcad.drawing.svg import combine_views, view_svg
+from sabcad.params import defaults
+from sabcad.pdf.writer import DASHES_MM, WIDTHS_MM
+from sabcad.solve import solve
+from sabcad.validate import check
 
 NS = "{http://www.w3.org/2000/svg}"
 
@@ -259,11 +260,12 @@ def test_empty_view_raises():
 
 def test_label_strings_on_screen():
     """FR-18 label text, FR-28: the Side and Rear SVGs carry exactly the PDF's labels, as
-    FR-18 words them, with HW-1's values (the lists in test_side_page and test_rear_page)."""
+    FR-18 words them, with HW-1's values (the lists in test_side_page and test_rear_page),
+    the dropout view's stay angle (FR-19) among them."""
     from data.reference_frames import HW1
-    from scadbike.drawing.rear import rear_views
-    from scadbike.solve import solve
-    from test_rear_page import PLAN_LABELS_HW1, _hand_angle, _hand_stays
+    from sabcad.drawing.rear import rear_views
+    from sabcad.solve import solve
+    from test_rear_page import PLAN_LABELS_HW1, _hand_angle, _hand_stays, _theta
     from test_side_page import SIDE_LABELS_HW1
 
     v = dict(HW1["values"], design_name="HW-1")
@@ -273,10 +275,18 @@ def test_label_strings_on_screen():
     rear = combine_views(rear_views(frame, rear_old=v["rear_old"],
                                     dropout_thickness=v["dropout_thickness"],
                                     bb_shell_od=v["bb_shell_od"],
-                                    bb_shell_width=v["bb_shell_width"]))
+                                    bb_shell_width=v["bb_shell_width"],
+                                    ss_top_style=v["ss_top_style"],
+                                    ss_cap_angle=v["ss_cap_angle"],
+                                    rear_dropout=v["rear_dropout"]))
     cs, ss = _hand_stays(HW1)
+    # FR-5a: HW-1's seat stays are capped square (the defaults), their ends clear of the seat
+    # tube, so the length to tip, "TIP <value>mm", is the stay's length; the cap angle reads
+    # 0.0°.
     true_views = [f"{HW1['chainstay_length_3d']:.1f}mm", f"{_hand_angle(cs):.1f}°",
-                  f"{HW1['seat_stay_length_3d']:.1f}mm", f"{_hand_angle(ss):.1f}°"]
+                  f"{HW1['seat_stay_length_3d']:.1f}mm", f"{_hand_angle(ss):.1f}°",
+                  f"TIP {HW1['seat_stay_length_3d']:.1f}mm", "0.0°",
+                  f"{_theta(v):.1f}°"]  # FR-19: the dropout view's stay angle
     assert sorted(t.text for t in find(root(rear), "text")) == sorted(
         list(PLAN_LABELS_HW1.values()) + true_views)
 
@@ -315,18 +325,23 @@ def _svg_dim_lines_and_labels(svg: ET.Element):
     return lines, labels
 
 
-@pytest.mark.parametrize("name", list(SIDE_CASES))
+@pytest.mark.parametrize("name", list(SIDE_CASES | STAY_TOP_CASES | DROPOUT_CASES))
 def test_dim_lines_break_behind_labels_on_screen(name):
     """FR-18, FR-28: in the Side and Rear SVGs, as on the PDF pages, no dimension or
     extension line passes behind another dimension's label: each is broken there, leaving
-    at least 1 mm clear around the label's box (at the label's true size)."""
-    v = SIDE_CASES[name]
+    at least 1 mm clear around the label's box (at the label's true size). Also for page 3's
+    seat stay top cases (FR-5a), on both layouts, and for each rear dropout style's view
+    (FR-19) and the narrow stay angle."""
+    v = (SIDE_CASES | STAY_TOP_CASES | DROPOUT_CASES)[name]
     frame = solve(v)
     views = {"side": side_view(frame, bb_shell_od=v["bb_shell_od"]),
              "rear": combine_views(rear_views(frame, rear_old=v["rear_old"],
                                               dropout_thickness=v["dropout_thickness"],
                                               bb_shell_od=v["bb_shell_od"],
-                                              bb_shell_width=v["bb_shell_width"]))}
+                                              bb_shell_width=v["bb_shell_width"],
+                                              ss_top_style=v["ss_top_style"],
+                                              ss_cap_angle=v["ss_cap_angle"],
+                                              rear_dropout=v["rear_dropout"]))}
     for which, view in views.items():
         lines, labels = _svg_dim_lines_and_labels(root(view))
         assert len(lines) > 20 and len(labels) > 5, which
@@ -335,3 +350,63 @@ def test_dim_lines_break_behind_labels_on_screen(name):
                 if label_group != group:
                     for seg in segs:
                         assert not pdf_tools.overlap(quad, list(seg)), (which, text, group)
+
+
+def _items_counter(items):
+    """What each item draws, as a Counter (as test_side_view_matches_pdf_items reads it)."""
+    out = Counter()
+    for i in _flat(items):
+        if isinstance(i, Line):
+            out[("line", _r(i.a[0]), _r(i.a[1]), _r(i.b[0]), _r(i.b[1]), _sty(i.style))] += 1
+        elif isinstance(i, Circle):
+            out[("circle", _r(i.centre[0]), _r(i.centre[1]), _r(i.r), _sty(i.style))] += 1
+        elif isinstance(i, Text):
+            out[("text", _r(i.at[0]), _r(i.at[1]), i.text, _r(i.size), _r(i.angle_deg))] += 1
+        elif isinstance(i, Arc):
+            pts = arc_points(i.centre, i.r, i.start_deg, i.end_deg)
+            out[("polyline", tuple((_r(x), _r(y)) for x, y in pts), _sty(i.style))] += 1
+    return out
+
+
+def _svg_counter(group):
+    out = Counter()
+    for el in group.iter():
+        t = el.tag.removeprefix(NS)
+        if t == "line":
+            out[("line", *(_r(el.get(k)) for k in ("x1", "y1", "x2", "y2")), _sty_el(el))] += 1
+        elif t == "circle":
+            out[("circle", *(_r(el.get(k)) for k in ("cx", "cy", "r")), _sty_el(el))] += 1
+        elif t == "text":
+            turn = re.search(r"rotate\(([-\d.]+)", el.get("transform"))
+            out[("text", _r(el.get("x")), _r(-float(el.get("y"))), el.text,
+                 _r(el.get("font-size")), _r(-float(turn[1])) if turn else 0.0)] += 1
+        elif t == "polyline":
+            pts = tuple(tuple(_r(v) for v in p.split(",")) for p in el.get("points").split())
+            out[("polyline", pts, _sty_el(el))] += 1
+    return out
+
+
+@pytest.mark.parametrize("name", list(DROPOUT_CASES))
+def test_dropout_view_svg_items_equal_pdf_items(name):
+    """FR-19, FR-28: the dropout view in the Rear SVG is the PDF's view, item for item:
+    every line, circle, arc and text of its seven groups is on screen, in the first group
+    (`dropoutside`); and page 3 draws as many paths in each group as the screen does."""
+    from test_rear_page import DROPOUT_TAGS, _render
+    v = DROPOUT_CASES[name]
+    frame = solve(v)
+    views = views_of(frame, v)
+    combined = combine_views(views)
+    svg = root(combined)
+    groups = [g for g in svg.iter(NS + "g") if g.get("data-tag")]
+    assert groups[0].get("data-tag") == "dropoutside"
+    first = combined.items[0]
+    assert _svg_counter(groups[0]) == _items_counter(first.items)
+    assert sum(_items_counter(first.items).values()) > 10
+    _, _, stream = _render(v, "svg-pdf-" + name)
+    paths = pdf_tools.stroked_paths(stream)
+    for tag in DROPOUT_TAGS:
+        on_page = [p for p in paths if p[0][-1:] == (tag,)]
+        els = [g for g in groups[0].iter(NS + "g") if g.get("data-tag") == tag]
+        [el] = els
+        on_screen = [e for e in el.iter() if e.tag.removeprefix(NS) in ("line", "polyline", "circle")]
+        assert len(on_page) == len(on_screen) > 0, tag  # one path per line, arc or circle

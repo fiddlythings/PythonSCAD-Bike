@@ -5,11 +5,11 @@
 //
 // It loads the pinned PythonSCAD WebAssembly engine, writes our Python packages into the
 // engine's file system from py/manifest.json, and answers the page's requests through
-// scadbike_web.bridge.call. Python runs only through the engine's embedding API
+// sabcad_web.bridge.call. Python runs only through the engine's embedding API
 // (EmsEvaluatePython); the worker never calls callMain, so no trust prompt can appear.
 //
 // Messages from the page:
-//   {type: "request", id, op, ...}      a bridge request (see scadbike_web/bridge.py)
+//   {type: "request", id, op, ...}      a bridge request (see sabcad_web/bridge.py)
 // Messages to the page:
 //   {type: "progress", loaded, total}   bytes of the engine's data file received so far
 //                                       (decoded), of its size; each null while unknown
@@ -140,7 +140,7 @@ async function start() {
     evaluate = engine.cwrap('EmsEvaluatePython', 'string', ['string', 'number']);
     await writePackages();
     engine.FS.mkdirTree(OUT);
-    python(`import sys; sys.path.insert(0, '${PACKAGES}'); import scadbike_web.bridge as _b`);
+    python(`import sys; sys.path.insert(0, '${PACKAGES}'); import sabcad_web.bridge as _b`);
     const version = engineVersion();
     if (stopped) return;
     ready = true;

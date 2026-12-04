@@ -8,10 +8,10 @@ import stat
 
 import pytest
 
-from scadbike.drawing.primitives import Line, View
-from scadbike.outputs import OutputError, check_pdf, write_checked
-from scadbike.pdf.page import TitleBlock, layout_page
-from scadbike.pdf.writer import render_pdf
+from sabcad.drawing.primitives import Line, View
+from sabcad.outputs import OutputError, check_pdf, write_checked
+from sabcad.pdf.page import TitleBlock, layout_page
+from sabcad.pdf.writer import render_pdf
 
 
 def _pdf(pages: int, name: str = "T") -> bytes:

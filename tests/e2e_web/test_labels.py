@@ -28,11 +28,14 @@ from conftest import (core_text, download, field, open_ready, retype, screenshot
                       wait_text)
 from playwright.sync_api import expect
 from test_form import VIEWBOX, core_rear_svg, core_side_svg
+from test_rear_page import STAY_TOPS
 from test_side_page import dimension_of
 
-from scadbike.drawing.sheet import make_pdf
-from scadbike.params import defaults
-from scadbike.validate import check
+from sabcad.drawing.sheet import make_pdf
+from sabcad.params import PARAMS, defaults
+from sabcad.validate import check
+
+REAR_DROPOUTS = next(p for p in PARAMS if p.name == "rear_dropout").choices
 
 pytestmark = pytest.mark.web
 
@@ -268,33 +271,64 @@ def test_svg_text_attributes_unchanged(page, site, view):
 DEFAULT_WINDOW = {"width": 1280, "height": 720}  # FR-28: the margin holds from this size up
 
 
-def fit_boxes(page, site, view: str) -> tuple:
+def enter(page, values: dict) -> None:
+    """Choose or type, as a person would, each of the values that differs from the defaults;
+    then wait for the core's numbers for them."""
+    for name, value in values.items():
+        if value != defaults()[name]:
+            control = page.locator(f'#inputs [name="{name}"]')
+            if control.evaluate("(e) => e.tagName") == "SELECT":
+                # A style may leave every number as it was, so wait for the update itself.
+                before = page.locator("#drawing").get_attribute("data-update-id")
+                control.select_option(value)
+                page.wait_for_function(
+                    "(id) => document.getElementById('drawing').dataset.updateId !== id",
+                    arg=before)
+            else:
+                retype(control, f"{value:.2f}")
+    wait_text(page, "#numbers", core_text(values))
+
+
+def fit_boxes(page, site, view: str, changes: dict | None = None) -> tuple:
     """The labels' boxes at Fit in the default window, once shown at 9 px, and the drawing's
-    SVG as the core wrote it."""
+    SVG as the core wrote it: for the defaults with `changes` entered in the form."""
+    values = {**defaults(), **(changes or {})}
     open_ready(page, site)
     assert page.viewport_size == DEFAULT_WINDOW
+    enter(page, values)
     svg = show_rear(page) if view == "rear" else show_side(page)
     assert_readable_at_fit(svg)
-    core = core_rear_svg(defaults()) if view == "rear" else core_side_svg(defaults())
+    core = core_rear_svg(values) if view == "rear" else core_side_svg(values)
     return svg.evaluate(BOXES), svg, ET.fromstring(core)
 
 
-@pytest.mark.parametrize("view", ["side", "rear"])
-def test_labels_inside_view_at_fit(page, site, view):
+# Each drawing at Fit; the Rear one with each of page 3's seat stay tops (FR-5a), on both
+# layouts (tests/test_rear_page.py, STAY_TOPS), and with each rear dropout style (FR-11).
+AT_FIT = {"side": ("side", {})} | {
+    f"rear {layout} {name}": ("rear", dict(changes, layout=layout))
+    for layout in ("diamond", "hellenic") for name, changes in STAY_TOPS.items()} | {
+    f"rear {style}": ("rear", {"rear_dropout": style}) for style in REAR_DROPOUTS}
+
+
+@pytest.mark.parametrize("view, changes", AT_FIT.values(), ids=AT_FIT.keys())
+def test_labels_inside_view_at_fit(page, site, view, changes):
     """FR-28: at Fit in a 1280 x 720 window, every label's box at its shown size (9 px), turned
-    with its text, lies inside the drawing's viewBox: no label is clipped."""
-    boxes, svg, _ = fit_boxes(page, site, view)
+    with its text, lies inside the drawing's viewBox: no label is clipped. On Rear, for each
+    of page 3's seat stay tops (FR-5a), on both layouts."""
+    boxes, svg, _ = fit_boxes(page, site, view, changes)
     x0, y0, w, h = (float(v) for v in svg.evaluate(VIEWBOX).split())
     for label in boxes:
         for x, y in label["box"]:
             assert x0 <= x <= x0 + w and -(y0 + h) <= y <= -y0, label
 
 
-@pytest.mark.parametrize("view", ["side", "rear"])
-def test_labels_clear_at_fit(page, site, view):
+@pytest.mark.parametrize("view, changes", AT_FIT.values(), ids=AT_FIT.keys())
+def test_labels_clear_at_fit(page, site, view, changes):
     """FR-28, FR-18: at Fit in a 1280 x 720 window, with the 9 px minimum in force, no two
-    labels' boxes overlap: on Rear that includes the three stacked dropout dimensions."""
-    boxes, _, _ = fit_boxes(page, site, view)
+    labels' boxes overlap: on Rear that includes the three stacked dropout dimensions, and
+    the seat stay's stacked length and length to tip and its cap angle, for each of page 3's
+    seat stay tops (FR-5a), on both layouts."""
+    boxes, _, _ = fit_boxes(page, site, view, changes)
     for i, a in enumerate(boxes):
         for b in boxes[i + 1:]:
             assert not pdf_tools.overlap(a["box"], b["box"]), (a["text"], b["text"])
@@ -334,7 +368,7 @@ def test_labels_grow_away_from_their_line(page, site, view):
                 for x, y in label["base"] + label["box"][2:]]
         assert all(d > 0 for d in dist) or all(d < 0 for d in dist), (label["text"], dist)
         checked += 1
-    assert checked == {"side": 10, "rear": 7}[view]
+    assert checked == {"side": 10, "rear": 8}[view]  # rear: with the length to tip (FR-5a)
 
 
 def test_labels_readable_when_turned(page, site):

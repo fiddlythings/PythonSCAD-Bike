@@ -9,8 +9,8 @@ import sys
 
 import pytest
 
-from scadbike.outputs import OutputError
-from scadbike_3d.stl import check_stl
+from sabcad.outputs import OutputError
+from sabcad_3d.stl import check_stl
 
 FACET = (b"  facet normal 0 0 1\n    outer loop\n"
          b"      vertex 0 0 0\n      vertex 1 0 0\n      vertex 0 1 0\n"
@@ -70,6 +70,6 @@ def test_check_stl_missing_file(tmp_path):
 def test_stl_module_does_not_import_pythonscad():
     """FR-12: the STL check is pure Python, so the command line and tests
     can check an STL without the PythonSCAD module loaded."""
-    code = ("import sys, scadbike_3d, scadbike_3d.stl; "
+    code = ("import sys, sabcad_3d, sabcad_3d.stl; "
             "sys.exit('pythonscad' in sys.modules)")
     assert subprocess.run([sys.executable, "-c", code]).returncode == 0

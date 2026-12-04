@@ -9,11 +9,11 @@ import math
 
 import pytest
 
-from scadbike.bb_joint import (_SPACING_SAMPLES, INSET_PARAMS, chainstay_inset,
+from sabcad.bb_joint import (_SPACING_SAMPLES, INSET_PARAMS, chainstay_inset,
                                spacing_for_inset)
-from scadbike.model import SolveError
-from scadbike.params import defaults
-from scadbike.solve import solve
+from sabcad.model import SolveError
+from sabcad.params import defaults
+from sabcad.solve import solve
 
 # The PRD-default geometry (5.2). The reference values below were measured for it by an
 # independent script.

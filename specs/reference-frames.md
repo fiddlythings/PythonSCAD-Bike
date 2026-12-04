@@ -242,7 +242,8 @@ seat_angle 73, seat_tube_length 540, seat_tube_extension 20, top_tube_length 550
 head_angle 72, head_tube_length 140, top_tube_head_offset 20, down_tube_head_offset 30,
 bb_drop 70, chainstay_length 420, fork_length 370, fork_rake 45, lower_stack 12, wheel
 radii 340/340, seat_stay_offset 25, hellenic_offset 120, cs_inset_bb −2.98,
-cs_spacing_dropout 129, ss_spacing_dropout 129, ss_spacing_top 28.6.
+cs_spacing_dropout 129, ss_spacing_dropout 129, ss_overlap 8 (a derived centre spacing at
+the top of 28.6 with the default tube sizes; FR-5a).
 
 Side-view nodes (x, z) in mm, shared by HW-1 and HW-2:
 
@@ -286,7 +287,7 @@ in its own vertical plane 9.549°.
 
 True 3D lengths: chainstay 421.949 (421.948526; 421.948 with the old input spacing 48); seat
 stay 487.653 (HW-1 diamond), 580.719 (HW-2 Hellenic). The seat stay lengths are for
-`ss_spacing_top` 28.6, the PRD 5.2 default. No other hand value depends on it: the
+a centre spacing at the top of 28.6 (`ss_overlap` 8, the PRD 5.2 default). No other hand value depends on it: the
 junctions are mid-plane points. No hand value other than the chainstay's depends on
 `cs_inset_bb`.
 

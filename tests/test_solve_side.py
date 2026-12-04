@@ -13,7 +13,7 @@ from data.reference_frames import (
     PUBLISHED_TOLERANCE,
     actual_top_tube,
 )
-from scadbike.solve import SolveError, solve
+from sabcad.solve import SolveError, solve
 
 MAIN_TUBES = {
     "top_tube": ("st_tt", "tt_ht"),

@@ -101,6 +101,14 @@ def stroked_paths(stream: str) -> list:
     return out
 
 
+def title_frame(stream: str) -> tuple[float, float, float, float]:
+    """(x0, y0, x1, y1) in mm of a page's title block frame: its one closed path drawn
+    outside every marked group."""
+    [pts] = [pts for tags, _, closed, pts in stroked_paths(stream) if closed and not tags]
+    return (min(x for x, _ in pts), min(y for _, y in pts),
+            max(x for x, _ in pts), max(y for _, y in pts))
+
+
 def _literal(body: str) -> str:
     """A PDF literal string's text (the bytes between its parentheses), decoded as
     WinAnsiEncoding (Python's cp1252), the font's encoding."""

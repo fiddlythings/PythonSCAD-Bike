@@ -15,9 +15,9 @@ from conftest import (core_text, core_type_problem, expect_downloads, field, ope
                       screenshot, wait_text)
 from playwright.sync_api import expect
 
-from scadbike.numbers import warnings_text
-from scadbike.params import defaults
-from scadbike.validate import check
+from sabcad.numbers import warnings_text
+from sabcad.params import defaults
+from sabcad.validate import check
 
 pytestmark = pytest.mark.web
 

@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pdf_tools
 import pytest
+from test_pdf import THREE_WARNINGS
 from test_side_page import CASES as SIDE_CASES
 from test_side_page import (
     SIDE_LABELS_HW1,
@@ -28,8 +29,8 @@ from test_side_page import (
     label_quads,
 )
 
-from scadbike import __version__
-from scadbike.drawing.primitives import (
+from sabcad import __version__
+from sabcad.drawing.primitives import (
     Arc,
     Circle,
     Line,
@@ -40,14 +41,15 @@ from scadbike.drawing.primitives import (
     scale,
     text_width,
 )
-from scadbike.drawing.rear import rear_views
-from scadbike.drawing.sheet import make_pdf, title_numbers
-from scadbike.drawing.side import side_view
-from scadbike.outputs import check_pdf
-from scadbike.params import defaults
-from scadbike.pdf.page import (
+from sabcad.drawing.rear import rear_views
+from sabcad.drawing.sheet import make_pdf, title_numbers
+from sabcad.drawing.side import side_view
+from sabcad.outputs import check_pdf
+from sabcad.params import defaults
+from sabcad.pdf.page import (
     MARGIN,
-    TITLE_HEIGHT,
+    MIN_TITLE_HEIGHT,
+    TITLE_ROW,
     PageTooLarge,
     TitleBlock,
     layout_page,
@@ -55,8 +57,9 @@ from scadbike.pdf.page import (
     overview_view,
     title_min_width,
 )
-from scadbike.pdf.writer import render_pdf
-from scadbike.solve import solve
+from sabcad.pdf.writer import render_pdf
+from sabcad.solve import solve
+from sabcad.validate import check
 
 PT = 72 / 25.4
 TODAY = "2026-12-01"
@@ -68,18 +71,22 @@ WIDTH_PT = {"outline": 0.35 * PT, "centre": 0.25 * PT, "dim": 0.18 * PT}  # FR-2
 HEADING = re.compile(r"Overview - not to scale \(1:(\d+)\)")  # FR-17
 DRAWING = ("Centre", "SteeringAxis", "Outline", "Axle", "Dim")  # side view groups (FR-18)
 
-# The side page's cases (both layouts, the published frames, range ends) and the defaults.
+# The side page's cases (both layouts, the published frames, range ends), the defaults, and
+# a design with all three warnings, whose title block band is four rows taller (FR-21).
 CASES = dict(SIDE_CASES)
 CASES["default diamond"] = dict(defaults(), layout="diamond")
 CASES["default hellenic"] = dict(defaults(), layout="hellenic")
+CASES["three warnings"] = dict(THREE_WARNINGS, design_name="Three warnings")
 
 
 @functools.cache
 def _render(name):
-    """Solve, write the sheet to tmp/test-output/overview-<name>.pdf; return (frame, path,
-    the pages' content streams)."""
+    """Check and solve, write the sheet to tmp/test-output/overview-<name>.pdf; return
+    (frame, path, the pages' content streams). The frame carries its design warnings, as
+    the sheet a user makes does."""
     values = CASES[name]
-    frame = solve(values)
+    frame, problems = check(dict(values))
+    assert problems == []
     data = make_pdf(frame, values, TODAY)
     OUT.mkdir(parents=True, exist_ok=True)
     path = OUT / ("overview-" + re.sub(r"[^A-Za-z0-9_-]", "_", name) + ".pdf")
@@ -102,6 +109,18 @@ def _side_at(name):
 
 def _in_drawing(tags) -> bool:
     return any(t.startswith(DRAWING) for t in tags)
+
+
+def _band(stream) -> float:
+    """Height of the page's title block band, mm, from its frame (FR-21): the frame stands on
+    the bottom margin and the band's top 5 mm above it are kept empty. The band is 50 mm,
+    or taller by whole 6 mm rows."""
+    _, y0, _, y1 = pdf_tools.title_frame(stream)
+    assert y0 == pytest.approx(MARGIN, abs=1e-3)
+    band = y1 + 5 - MARGIN
+    rows = (band - MIN_TITLE_HEIGHT) / TITLE_ROW
+    assert rows == pytest.approx(round(rows), abs=1e-3) and round(rows) >= 0, band
+    return band
 
 
 # --- FR-17 pages --------------------------------------------------------------------------
@@ -127,13 +146,16 @@ def test_one_to_one_pages_unchanged(name):
     frame, path, streams = _render(name)
     v = CASES[name]
     title = TitleBlock(v["design_name"], TODAY, frame.layout, __version__,
-                       title_numbers(frame.numbers))
+                       title_numbers(frame.numbers), tuple(w.message for w in frame.warnings))
     alone = render_pdf([
         layout_page([side_view(frame, bb_shell_od=v["bb_shell_od"])], title),
         layout_page(rear_views(frame, rear_old=v["rear_old"],
                                dropout_thickness=v["dropout_thickness"],
                                bb_shell_od=v["bb_shell_od"],
-                               bb_shell_width=v["bb_shell_width"]), title)])
+                               bb_shell_width=v["bb_shell_width"],
+                               ss_top_style=v["ss_top_style"],
+                               ss_cap_angle=v["ss_cap_angle"],
+                               rear_dropout=v["rear_dropout"]), title)])
     assert streams[1:] == pdf_tools.content_streams(alone)
     boxes = re.findall(rb"/MediaBox \[[^\]]*\]", path.read_bytes())
     assert boxes[1:] == re.findall(rb"/MediaBox \[[^\]]*\]", alone)
@@ -146,12 +168,12 @@ def test_one_to_one_pages_unchanged(name):
 def test_overview_scale_is_smallest_that_fits(name):
     """FR-17, FR-21: N, read from the heading, is the smallest whole number at which the
     side view, laid out for 3 mm text on the paper and drawn at 1:N, fits A4 inside the
-    15 mm margins and above the title block's 50 mm band: every drawn path and drawing
-    label on page 1 lies in that area (0.001 mm), and at 1:(N-1) the drawing does not
-    fit it."""
+    15 mm margins and above the title block's band, 50 mm or taller by its extra rows (the
+    drawing area shrinks to match): every drawn path and drawing label on page 1 lies in
+    that area (0.001 mm), and at 1:(N-1) the drawing does not fit it."""
     _, _, streams = _render(name)
     n = _n(streams[0])
-    x0, y0 = MARGIN, MARGIN + TITLE_HEIGHT
+    x0, y0 = MARGIN, MARGIN + _band(streams[0])
     x1, y1 = A4[0] - MARGIN, A4[1] - MARGIN
     points = [p for tags, _, _, pts in pdf_tools.stroked_paths(streams[0])
               if _in_drawing(tags) for p in pts]
@@ -181,11 +203,14 @@ def test_overview_drawn_at_its_scale(name):
 
 
 def test_default_scales():
-    """FR-17: the default frames, diamond and Hellenic, are drawn at 1:7 on page 1 (laid
-    out for 3 mm text with gaps and ticks to match, they are 176 x 127 mm at 1:7 and
-    142 mm tall at 1:6, more than the 130 mm above the title block)."""
+    """FR-17, FR-21: the default frames, diamond and Hellenic, are drawn at 1:8 on page 1.
+    Their title block lists twenty numbers, three columns of seven rows, so its band is one
+    row over the minimum, 56 mm, leaving 124 mm above it. Laid out for 3 mm text with gaps
+    and ticks to match, the drawings are 157 x 115 mm at 1:8 and 127 mm tall at 1:7."""
     for name in ("default diamond", "default hellenic"):
-        assert _n(_render(name)[2][0]) == 7, name
+        _, _, streams = _render(name)
+        assert _band(streams[0]) == pytest.approx(56.0, abs=1e-3), name
+        assert _n(streams[0]) == 8, name
 
 
 # --- FR-17 labels, text and lines -----------------------------------------------------------
@@ -289,10 +314,39 @@ def test_overview_heading_and_title_block(name):
     n = _n(streams[0])
     text = pdf_tools.text(path, page=1)
     assert f"Overview - not to scale (1:{n})" in text
-    for s in (name, f"Date: {TODAY}", f"Layout: {frame.layout}", f"Version: {__version__}",
+    for s in (name, f"Date: {TODAY}", f"Layout: {frame.layout}", f"Sketch-A-Bike CAD {__version__}",
               "Wheelbase", f"{frame.numbers['wheelbase']:.1f}", "Trail",
               f"{frame.numbers['trail']:.1f}", "Chainstay tube, true 3D"):
         assert s in text, s
+
+
+@pytest.mark.parametrize("name", list(CASES))
+def test_every_number_in_the_title_block(name):
+    """FR-20, FR-21, FR-5a: on each of the three pages the title block lists every derived
+    number the numbers panel does, the seat stays' spacing at the top and their overlap
+    among them: each label with its value to 0.1 next to it on its row. None is clipped:
+    the block's texts lie inside its frame, which spans the page inside the 15 mm margins
+    (page 1 stays A4), and no two of them overlap. Boxes from the content stream."""
+    frame, path, streams = _render(name)
+    numbers = title_numbers(frame.numbers)
+    assert {"Seat stay spacing at top", "Seat stay overlap"} <= set(numbers)
+    for stream, (w_pt, _) in zip(streams, pdf_tools.page_sizes_pt(path)):
+        x0, y0, x1, y1 = pdf_tools.title_frame(stream)
+        assert (x0, y0, x1) == pytest.approx((MARGIN, MARGIN, w_pt / PT - MARGIN), abs=0.01)
+        block = [(text, origin, size) for tags, text, size, origin, _
+                 in pdf_tools.text_runs(stream) if not tags and origin[1] < y1]
+        for label, value in numbers.items():
+            [(lx, ly)] = [origin for text, origin, _ in block if text == label]
+            right = [(origin[0], text) for text, origin, _ in block
+                     if abs(origin[1] - ly) < 1e-3 and origin[0] > lx]
+            assert min(right)[1] == f"{value:.1f}", label
+        quads = [pdf_tools.run_quad(origin, 0, text_width(text, size), size, 0.2)
+                 for text, origin, size in block]
+        for (text, _, _), quad in zip(block, quads):
+            assert all(x0 < x < x1 and y0 < y < y1 for x, y in quad), text
+        for i in range(len(quads)):
+            for j in range(i + 1, len(quads)):
+                assert not pdf_tools.overlap(quads[i], quads[j]), (block[i][0], block[j][0])
 
 
 @pytest.mark.parametrize("name", list(CASES))
@@ -306,7 +360,7 @@ def test_overview_scale_bar(name):
     (ax, ay), (bx, by) = bar[0]
     assert ay == pytest.approx(by, abs=1e-6)
     assert bx - ax == pytest.approx(100 / n, abs=0.01)
-    assert all(MARGIN <= y <= MARGIN + TITLE_HEIGHT for pts in bar for _, y in pts)
+    assert all(MARGIN <= y <= MARGIN + _band(streams[0]) - 5 for pts in bar for _, y in pts)
     labels = [t for tags, t, _, _, _ in pdf_tools.text_runs(streams[0]) if "ScaleBar" in tags]
     assert labels == [f"100 mm at 1:{n}"]
     assert "ScaleRuler" not in streams[0]
@@ -379,12 +433,17 @@ def test_long_name_shortened_on_page_1_only():
         assert name.strip() in " ".join(pdf_tools.text(path, page=page).split()), page
 
 
-def test_title_block_that_cannot_fit_is_an_error():
-    """FR-16, FR-17: a title block that does not fit page 1 even with its name shortened to
-    "…" (here 60 derived numbers, ten columns) is an error, PageTooLarge, so nothing is
-    written; page 1 never grows."""
-    title = TitleBlock("Name", TODAY, "diamond", __version__,
-                       {f"Number {i}": 100.0 * i for i in range(60)})
+@pytest.mark.parametrize("numbers", [
+    {f"A derived number whose label is far too long for page 1, number {i}": 1.0 * i
+     for i in range(9)},
+    {f"Number {i}": 100.0 * i for i in range(120)},
+], ids=["too wide", "too tall"])
+def test_title_block_that_cannot_fit_is_an_error(numbers):
+    """FR-16, FR-17, FR-21: a title block that does not fit page 1 is an error,
+    PageTooLarge, so nothing is written; page 1 never grows. Here three columns of
+    numbers too wide for the page even with the name shortened to "…", or 120 numbers,
+    whose three columns of forty rows make a band taller than the page holds."""
+    title = TitleBlock("Name", TODAY, "diamond", __version__, numbers)
     with pytest.raises(PageTooLarge, match="title block"):
         overview_page(_small_view, title)
 

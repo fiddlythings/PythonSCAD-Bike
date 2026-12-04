@@ -15,20 +15,25 @@ import time
 import xml.etree.ElementTree as ET
 
 import pytest
-from conftest import (BRIDGE, core_text, core_type_problem, expect_downloads, field, open_ready,
-                      retype, screenshot, serve_bridge, wait_ready, wait_text)
+from conftest import (BRIDGE, SHOTS, core_text, core_type_problem, expect_downloads, field,
+                      open_ready, retype, screenshot, serve_bridge, wait_ready, wait_text)
 from playwright.sync_api import expect
 
-from scadbike.drawing.rear import rear_views
-from scadbike.drawing.side import side_view
-from scadbike.drawing.svg import combine_views, view_svg
-from scadbike.pdf.writer import DASHES_MM, WIDTHS_MM, _num
-from scadbike.params import GROUPS, PARAMS, defaults
-from scadbike.validate import check
-from scadbike_app.panel import unit_label
-from scadbike_web.bridge import SCREEN_MARGIN
+from sabcad.drawing.rear import rear_views
+from sabcad.drawing.side import side_view
+from sabcad.drawing.svg import combine_views, view_svg
+from sabcad.pdf.writer import DASHES_MM, WIDTHS_MM, _num
+from sabcad.params import GROUPS, PARAMS, defaults
+from sabcad.validate import check
+from sabcad_web.bridge import SCREEN_MARGIN
 
 pytestmark = pytest.mark.web
+
+
+def unit_label(p) -> str:
+    """The form's field label, "<label> (<unit>)", or the label alone (FR-1, FR-27); the page
+    builds it in app.js, so the test states it independently."""
+    return f"{p.label} ({p.unit})" if p.unit else p.label
 
 SEAT_ANGLE = "Seat tube angle (deg)"
 HEAD_ANGLE = "Head tube angle (deg)"
@@ -51,7 +56,9 @@ def core_rear_svg(values: dict) -> str:
     assert problems == []
     return view_svg(combine_views(rear_views(
         frame, rear_old=values["rear_old"], dropout_thickness=values["dropout_thickness"],
-        bb_shell_od=values["bb_shell_od"], bb_shell_width=values["bb_shell_width"])),
+        bb_shell_od=values["bb_shell_od"], bb_shell_width=values["bb_shell_width"],
+        ss_top_style=values["ss_top_style"], ss_cap_angle=values["ss_cap_angle"],
+        rear_dropout=values["rear_dropout"])),
         margin=SCREEN_MARGIN)
 
 
@@ -108,7 +115,7 @@ FORM = """() => [...document.querySelectorAll('#inputs details')].map((d) => ({
 def _expected_field(p) -> dict:
     if p.choices is not None:
         return {"label": unit_label(p), "name": p.name, "kind": "select", "value": p.default,
-                "title": "", "options": [[c, c.capitalize()] for c in p.choices]}
+                "title": "", "options": [list(o) for o in zip(p.choices, p.choice_labels)]}
     if isinstance(p.default, str):
         return {"label": unit_label(p), "name": p.name, "kind": "text", "value": p.default,
                 "title": "", "options": None}
@@ -120,13 +127,14 @@ def _expected_field(p) -> dict:
 
 
 def test_form_matches_params(page, site):
-    """FR-27, FR-15b: the form is generated from PARAMS. Every input of the app's panel is
-    there, in the same groups and order, all groups open, labelled as the app labels them
-    ("label (unit)"; a hint the app shows after it is not part of the label), with the range
-    and 0.01 step shown in the tooltip, and the hint, if any, on the tooltip's next line;
-    numbers to two decimals, the layout as a choice and the design name as text. Number
-    fields are text fields, so that what is typed reaches the core as typed and the core
-    judges it."""
+    """FR-27, FR-15b, FR-11: the form is generated from PARAMS. Every input is there, in
+    the same groups and order, all groups open, labelled "label (unit)" (a hint is not
+    part of the label),
+    with the range and 0.01 step shown in the tooltip, and the hint, if any, on the
+    tooltip's next line; numbers to two decimals, the design name as text, and each choice
+    input (the layout, the seat stay top, the dropout styles) a list whose entries show the
+    choices' labels from params and hold their keys. Number fields are text fields, so that
+    what is typed reaches the core as typed and the core judges it."""
     page.goto(site)
     page.wait_for_selector("#inputs details")
     expected = [{"group": g, "open": True,
@@ -135,9 +143,66 @@ def test_form_matches_params(page, site):
     assert page.evaluate(FORM) == expected
 
 
+# For each option of each choice list: the width the browser needs to show that option in
+# full (a hidden copy of the list, styled the same, holding only that option, at its natural
+# width), and the list's own width. Then how far the inputs pane and the page scroll sideways.
+FIT = """() => {
+  const fits = [...document.querySelectorAll('#inputs select')].flatMap((select) => {
+    const width = select.getBoundingClientRect().width;
+    return [...select.options].map((option) => {
+      const probe = select.cloneNode(false);
+      probe.removeAttribute('id');
+      probe.removeAttribute('name');
+      probe.append(new Option(option.text, option.value));
+      probe.style.cssText = 'position: absolute; visibility: hidden; width: max-content; '
+        + 'min-width: 0; max-width: none;';
+      select.parentElement.append(probe);
+      const needed = probe.getBoundingClientRect().width;
+      probe.remove();
+      return [select.name, option.text, needed, width];
+    });
+  });
+  const pane = document.getElementById('inputs');
+  const root = document.scrollingElement;
+  return {fits, pane: [pane.scrollWidth, pane.clientWidth],
+          page: [root.scrollWidth, root.clientWidth]};
+}"""
+# FR-33's widths: a desktop; the narrow desktop's edges and the window the layout tests use;
+# the phone's edge, the phone the layout tests use and a small phone.
+FIT_VIEWPORTS = [(1280, 800), (1000, 700), (900, 700), (701, 700), (700, 844), (390, 844),
+                 (320, 640)]
+
+
+@pytest.mark.parametrize("context_options",
+                         [{"viewport": {"width": w, "height": h}} for w, h in FIT_VIEWPORTS],
+                         ids=[f"{w}x{h}" for w, h in FIT_VIEWPORTS])
+def test_choice_labels_shown_in_full(page, site, context_options):
+    """FR-27, FR-15b, FR-11, FR-33: every option of every choice list (the layout, the seat
+    stay top, the dropout styles) shows its whole label in the list's box, at a desktop
+    width, at the narrow desktop's and the phone's widths, and on a small phone, so "Vertical,
+    with derailleur hanger" is never cut short. The labels are not shortened to fit: the
+    lists make room, without the inputs pane or the page scrolling sideways. The Rear triangle
+    group is saved as a screenshot for a check by eye."""
+    page.goto(site)
+    page.wait_for_selector("#inputs details")
+    result = page.evaluate(FIT)
+    assert {name for name, *_ in result["fits"]} == {p.name for p in PARAMS if p.choices}
+    cut = [(name, text, round(needed, 1), round(width, 1))
+           for name, text, needed, width in result["fits"] if needed > width + 0.5]
+    assert cut == [], f"labels cut short (name, label, needed px, list px): {cut}"
+    assert result["pane"][0] <= result["pane"][1], f"the inputs scroll sideways: {result}"
+    assert result["page"][0] <= result["page"][1], f"the page scrolls sideways: {result}"
+    rear = page.locator("#group-rear-triangle")
+    rear.scroll_into_view_if_needed()
+    width, height = context_options["viewport"].values()
+    browser = page.context.browser.browser_type.name
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    rear.screenshot(path=SHOTS / f"choices-{width}x{height}-{browser}.png")
+
+
 def test_defaults_numbers_match_core(page, site):
-    """FR-28: once the engine is ready, the numbers under the drawing are the app's numbers
-    panel text for the defaults, verbatim: the same labels and values in the same order, one
+    """FR-28: once the engine is ready, the numbers under the drawing are the core's numbers
+    text for the defaults, verbatim: the same labels and values in the same order, one
     per line. There are no problems, and the drawing is not greyed."""
     open_ready(page, site)
     assert page.locator("#numbers").text_content() == core_text(defaults())
@@ -160,8 +225,8 @@ def test_typing_updates_numbers_and_drawing(page, site):
     assert dom_items(page.locator("#view-side svg")) == svg_items(core_side_svg(values))
 
 
-def test_invalid_shows_app_problems_and_disables_downloads(page, site):
-    """FR-28, FR-5, FR-30: Head tube angle 95 shows the app's problem text in red above the
+def test_invalid_shows_problems_and_disables_downloads(page, site):
+    """FR-28, FR-5, FR-30: Head tube angle 95 shows the core's problem text in red above the
     numbers, the last valid drawing stays but greyed (.stale), and PDF, STL and Save are
     disabled. A valid value again clears all three."""
     open_ready(page, site)
@@ -185,7 +250,7 @@ def test_invalid_shows_app_problems_and_disables_downloads(page, site):
 
 def test_non_number_text(page, site):
     """FR-27: "abc", an empty field and "73,5" in Seat tube angle each reach the core as typed
-    and show the core's type problem, in the app's words; no JavaScript message. The empty
+    and show the core's type problem, in the core's words; no JavaScript message. The empty
     field is not taken as 0."""
     open_ready(page, site)
     as_zero = core_text({**defaults(), "seat_angle": 0.0})

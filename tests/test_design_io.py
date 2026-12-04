@@ -9,8 +9,8 @@ import stat
 
 import pytest
 
-from scadbike import design_io
-from scadbike.params import PARAMS, defaults
+from sabcad import design_io
+from sabcad.params import PARAMS, defaults
 
 
 def _doc(**changes):
@@ -47,7 +47,7 @@ def test_json_shape():
     """FR-13: the file carries a format version and a values object, sorted, indented."""
     text = design_io.to_json(defaults())
     doc = json.loads(text)
-    assert doc["format_version"] == 2 == design_io.FORMAT_VERSION
+    assert doc["format_version"] == 4 == design_io.FORMAT_VERSION
     assert doc["values"] == defaults()
     assert list(doc["values"]) == sorted(doc["values"])
     assert text.startswith('{\n  "format_version"')
@@ -84,7 +84,7 @@ def test_bool_is_not_a_number():
 def test_ranges_and_choices_left_to_validation():
     """FR-13, FR-5: the design file checks structure and types only.
     An out-of-range number and a layout that is text but not a listed choice load as
-    they are; FR-5 validation (scadbike.validate) is the one place that rejects them."""
+    they are; FR-5 validation (sabcad.validate) is the one place that rejects them."""
     values = design_io.from_json(json.dumps(_doc(head_angle=95, layout="recumbent")))
     assert values["head_angle"] == 95 and values["layout"] == "recumbent"
 
@@ -112,7 +112,7 @@ def test_number_must_be_finite(text):
     ("1000000000000000.001", "1000000000000000.001"), ("1000000000000000.01", None),
 ])
 def test_decimal_problems_judged_from_text(literal, shown):
-    """FR-15b, FR-15d: a value with more than two
+    """FR-15b: a value with more than two
     decimals is judged from the JSON text, so digits that a float would drop (550.12
     followed by 0...01, or a large magnitude with three decimals) still count; trailing
     zeros and exponents count by value. The message shows the value and names the
@@ -127,7 +127,7 @@ def test_decimal_problems_judged_from_text(literal, shown):
 
 
 def test_decimal_problems_skip_non_numbers():
-    """FR-15d: text, booleans, unknown keys and unparseable documents have no decimal
+    """FR-15b: text, booleans, unknown keys and unparseable documents have no decimal
     problems; their faults are reported by from_json."""
     doc = _doc(design_name="a.125", bb_drop=True)
     doc["values"]["wibble"] = 1.125
@@ -139,9 +139,9 @@ def test_decimal_problems_skip_non_numbers():
 def test_wrong_version():
     """FR-13: an unsupported format version is reported."""
     doc = _doc()
-    doc["format_version"] = 3
+    doc["format_version"] = 5
     problems = _problems(doc)
-    assert problems == ["format_version: expected 2, got 3"]
+    assert problems == ["format_version: expected 4, got 5"]
 
 
 def test_version_1_refused():
@@ -152,10 +152,50 @@ def test_version_1_refused():
     del old["cs_inset_bb"]
     old["cs_spacing_bb"] = 48.0
     problems = _problems({"format_version": 1, "values": old})
-    assert problems[0] == "format_version: expected 2, got 1"
+    assert problems[0] == "format_version: expected 4, got 1"
     assert sum("format_version" in p for p in problems) == 1
     current = _doc(cs_spacing_bb=48.0)
     assert _problems(current) == ["cs_spacing_bb: unknown key"]
+
+
+def test_version_2_refused():
+    """FR-13, FR-5a: a version-2 file (the seat stays' centre spacing at the top as an
+    input; no overlap, top style or cap angle) is refused with the message naming the
+    version, and is never read with the default overlap. A current file carrying the old
+    input reports it as an unknown key."""
+    old = defaults()
+    for name in ("ss_overlap", "ss_top_style", "ss_cap_angle"):
+        del old[name]
+    old["ss_spacing_top"] = 28.6
+    problems = _problems({"format_version": 2, "values": old})
+    assert problems[0] == "format_version: expected 4, got 2"
+    assert sum("format_version" in p for p in problems) == 1
+    assert _problems(_doc(ss_spacing_top=28.6)) == ["ss_spacing_top: unknown key"]
+
+
+def test_version_3_refused():
+    """FR-13, FR-11: a version-3 file (no dropout styles) is refused with the message naming
+    the version, and nothing converts it: it is never read with the default styles. The
+    missing style inputs are named too. A version-3 file that does carry the styles is
+    refused all the same."""
+    old = defaults()
+    del old["rear_dropout"], old["front_dropout"]
+    assert _problems({"format_version": 3, "values": old}) == [
+        "format_version: expected 4, got 3", "front_dropout: missing", "rear_dropout: missing"]
+    doc = _doc()
+    doc["format_version"] = 3
+    assert _problems(doc) == ["format_version: expected 4, got 3"]
+
+
+def test_round_trip_dropout_styles():
+    """FR-13, FR-11: every rear and front dropout style, track and plate among them, survives
+    to_json then from_json unchanged, as the key."""
+    for rear in ("vertical_hanger", "vertical", "track", "plate"):
+        for front in ("vertical", "plate"):
+            values = dict(defaults(), rear_dropout=rear, front_dropout=front)
+            text = design_io.to_json(values)
+            assert json.loads(text)["values"]["rear_dropout"] == rear
+            assert design_io.from_json(text) == values, (rear, front)
 
 
 def test_unknown_top_level_key():
@@ -166,9 +206,9 @@ def test_unknown_top_level_key():
     assert len(problems) == 1 and "junk" in problems[0]
 
 
-@pytest.mark.parametrize("version", [True, 2.0, "2"])
+@pytest.mark.parametrize("version", [True, 4.0, "4"])
 def test_version_must_be_exact_int(version):
-    """FR-13: format_version true, 2.0 or "2" is not the integer 2."""
+    """FR-13: format_version true, 4.0 or "4" is not the integer 4."""
     doc = _doc()
     doc["format_version"] = version
     problems = _problems(doc)

@@ -31,12 +31,13 @@ from conftest import (FILE_FAULTS, FRAME, core_text, core_type_problem, download
 from playwright.sync_api import expect
 from test_cli import HUGE
 
-from scadbike.cli import design_from_text, to_app
-from scadbike.design_io import to_json
-from scadbike.drawing.sheet import make_pdf
-from scadbike.params import defaults
-from scadbike.validate import check, safe_name
-from scadbike_3d.stl import check_stl
+from sabcad.cli import design_from_text
+from sabcad.design_io import to_json
+from sabcad.drawing.sheet import make_pdf
+from sabcad.model import warning_line
+from sabcad.params import defaults
+from sabcad.validate import check, safe_name
+from sabcad_3d.stl import check_stl
 
 pytestmark = pytest.mark.web
 
@@ -44,7 +45,7 @@ SEAT_ANGLE = "Seat tube angle (deg)"
 HEAD_ANGLE = "Head tube angle (deg)"
 DESIGN_NAME = "Design name"
 DATA = "**/engine/pythonscad.data"
-STORE = "scadbike.values"
+STORE = "sabcad.values"
 FILE_PROBLEMS = "#file-problems"
 UNREADABLE = "Saved values were unreadable; defaults restored"
 AUTOSAVE_OFF = "Autosave is off in this browser"
@@ -160,7 +161,7 @@ def test_stl_valid_and_same_volume(page, site, tmp_path):
     """FR-30: the STL passes `check_stl` and equals the native STL of the same values
     geometrically: volume within 0.5 mm³ and bounding box within 0.001 mm (the triangulation
     may differ). It is named by the FR-15c rule."""
-    from scadbike_3d.solids import stl_bytes  # needs the pythonscad module
+    from sabcad_3d.solids import stl_bytes  # needs the pythonscad module
 
     open_ready(page, site)
     got = download(page, "STL")
@@ -180,15 +181,15 @@ def test_stl_valid_and_same_volume(page, site, tmp_path):
 def test_save_identical(page, site):
     """FR-30: after typing, Save JSON downloads `to_json` of the values, byte for byte (the
     numbers went through JavaScript, which writes 74.5 and 70.0 as 74.5 and 70), named
-    `<safe_name(design_name)>.scadbike.json` (FR-15c)."""
+    `<safe_name(design_name)>.sabcad.json` (FR-15c)."""
     values = {**defaults(), "seat_angle": 74.5, "design_name": "Shop frame #2"}
     open_ready(page, site)
     retype(field(page, SEAT_ANGLE), "74.50")
     retype(field(page, DESIGN_NAME), "Shop frame #2")
     wait_text(page, "#numbers", core_text(values))
     got = download(page, "Save JSON")
-    assert got.suggested_filename == safe_name("Shop frame #2") + ".scadbike.json"
-    assert got.suggested_filename == "Shop_frame__2.scadbike.json"
+    assert got.suggested_filename == safe_name("Shop frame #2") + ".sabcad.json"
+    assert got.suggested_filename == "Shop_frame__2.sabcad.json"
     assert Path(got.path()).read_bytes() == to_json(values).encode("utf-8")
 
 
@@ -256,7 +257,7 @@ def test_pdf_page_too_large_is_a_problem(page, site, tmp_path):
     with the design, not an internal error: it shows under "Could not make the PDF:" in the
     command line's words. Nothing downloads, and the frame stays valid, its downloads
     enabled."""
-    design = tmp_path / "huge.scadbike.json"
+    design = tmp_path / "huge.sabcad.json"
     design.write_text(to_json(HUGE), encoding="utf-8")
     open_ready(page, site)
     downloads = []
@@ -265,7 +266,7 @@ def test_pdf_page_too_large_is_a_problem(page, site, tmp_path):
     wait_text(page, "#numbers", core_text(HUGE))
     page.get_by_role("button", name="PDF", exact=True).click()
     wait_text(page, FILE_PROBLEMS, refused_text("Could not make the PDF:", [
-        "PDF not built (PageTooLarge: page would be 5634 x 1901 mm; the limit is "
+        "PDF not built (PageTooLarge: page would be 5795 x 1928 mm; the limit is "
         "5000 mm per side)"]))
     expect(page.locator(FILE_PROBLEMS)).to_be_visible()
     expect(page.locator("#internal-error")).to_be_hidden()
@@ -274,6 +275,34 @@ def test_pdf_page_too_large_is_a_problem(page, site, tmp_path):
     expect(page.get_by_role("button", name="PDF", exact=True)).not_to_have_attribute(
         "aria-busy", "true")
     assert downloads == []
+
+
+def test_pdf_with_two_warnings(page, site, tmp_path):
+    """FR-30, FR-5a, FR-21, FR-32: a design carrying two warnings, (a) and (b) (butted stays
+    overlapping the seat tube 15 mm), downloads its PDF, not "Internal error": each of its
+    three pages carries both warning lines (Poppler reads them), and it is the core's
+    `make_pdf` for the same values and date, byte for byte."""
+    values = {**defaults(), "ss_top_style": "butted", "ss_overlap": 15.0}
+    frame, problems = check(values)
+    assert problems == []
+    lines = [warning_line(w.message) for w in frame.warnings]
+    assert [line[:28] for line in lines] == ["Warning: Butted seat stays o",
+                                             "Warning: The seat stays cros"]
+    design = tmp_path / "warned.sabcad.json"
+    design.write_text(to_json(values), encoding="utf-8")
+    open_ready(page, site)
+    load(page, design)
+    wait_text(page, "#numbers", core_text(values))
+    wait_text(page, "#warnings", "\n".join(lines))
+    pdf = Path(download(page, "PDF").path())
+    expect(page.locator("#internal-error")).to_be_hidden()
+    expect(page.locator(FILE_PROBLEMS)).to_be_hidden()
+    for number in (1, 2, 3):
+        text = " ".join(pdf_tools.text(pdf, number).split())
+        for line in lines:
+            assert line in text, (number, line)
+    [date] = set(re.findall(r"Date: (\d{4}-\d{2}-\d{2})", pdf_tools.text(pdf)))
+    assert pdf.read_bytes() == make_pdf(frame, values, date)
 
 
 # Save JSON takes the PDF's path through the page (download), so it has no case of its own.
@@ -292,7 +321,7 @@ def test_file_errors_shown(page, site, tmp_path, button, fault):
     downloads = []
     page.on("download", lambda d: downloads.append(d))
     error = page.locator("#internal-error")
-    design = tmp_path / "planted.scadbike.json"
+    design = tmp_path / "planted.sabcad.json"
     design.write_text(to_json({**defaults(), "design_name": fault}), encoding="utf-8")
     for invalid in (False, True) if button == "Load JSON" else (False,):
         if invalid:
@@ -336,7 +365,7 @@ def test_load_roundtrip(page, site, tmp_path):
     every input shows the file's values, the numbers are the core's for them, and the values
     are autosaved (FR-31)."""
     values = {**defaults(), "seat_angle": 74.25, "bb_drop": 72.5, "design_name": "Loaded frame"}
-    design = tmp_path / "Loaded_frame.scadbike.json"
+    design = tmp_path / "Loaded_frame.sabcad.json"
     design.write_text(to_json(values), encoding="utf-8")
     open_ready(page, site)
     load(page, design)
@@ -348,7 +377,7 @@ def test_load_roundtrip(page, site, tmp_path):
 
 
 def _three_decimals(tmp_path) -> Path:
-    path = tmp_path / "three.scadbike.json"
+    path = tmp_path / "three.sabcad.json"
     text = to_json(defaults()).replace('"fork_rake": 45.0', '"fork_rake": 45.125')
     assert "45.125" in text
     path.write_text(text, encoding="utf-8")
@@ -361,13 +390,10 @@ def _not_json(tmp_path) -> Path:
     return path
 
 
-def _app_file(tmp_path) -> Path:
-    """The app's own parameter-set file, as `to-app` writes it (FR-15d)."""
-    design = tmp_path / "design.scadbike.json"
-    design.write_text(to_json(defaults()), encoding="utf-8")
-    path = tmp_path / "frame.json"
-    to_app(design, path)
-    assert "parameterSets" in path.read_text(encoding="utf-8")
+def _other_json(tmp_path) -> Path:
+    """Valid JSON of another program's shape: an object, but not a design (FR-30)."""
+    path = tmp_path / "other.json"
+    path.write_text('{"fileFormatVersion": "1", "parameterSets": {}}\n', encoding="utf-8")
     return path
 
 
@@ -381,32 +407,68 @@ def _five_mb(tmp_path) -> Path:
     """A design with 5 MB of notes added, which is not a design key."""
     doc = json.loads(to_json(defaults()))
     doc["notes"] = "x" * (5 * 1024 * 1024)
-    path = tmp_path / "big.scadbike.json"
+    path = tmp_path / "big.sabcad.json"
     path.write_text(json.dumps(doc), encoding="utf-8")
     assert path.stat().st_size > 5 * 1024 * 1024
     return path
 
 
 # The values of design format version 1, as a file or the page's autosave held them: the
-# centre spacing at the BB (its old default, 48) where the inset is now.
-VERSION_1_VALUES = {**{k: v for k, v in defaults().items() if k != "cs_inset_bb"},
-                    "cs_spacing_bb": 48.0}
+# centre spacing at the BB (its old default, 48) where the inset is now, and the seat
+# stays' centre spacing at the top (28.6) where the overlap, top style and cap angle are.
+VERSION_1_VALUES = {**{k: v for k, v in defaults().items()
+                       if k not in ("cs_inset_bb", "ss_overlap", "ss_top_style",
+                                    "ss_cap_angle")},
+                    "cs_spacing_bb": 48.0, "ss_spacing_top": 28.6}
 
 
 def _version_1(tmp_path) -> Path:
     """A design file of format version 1 (FR-13, FR-5): refused with the message naming the
     version, never read with the default inset."""
-    path = tmp_path / "old.scadbike.json"
+    path = tmp_path / "old.sabcad.json"
     text = json.dumps({"format_version": 1, "values": VERSION_1_VALUES}, indent=2)
     path.write_text(text, encoding="utf-8")
-    assert "format_version: expected 2, got 1" in design_from_text(text)[2]
+    assert "format_version: expected 4, got 1" in design_from_text(text)[2]
     return path
 
 
-@pytest.mark.parametrize("make", [_three_decimals, _not_json, _app_file, _empty, _five_mb,
-                                  _version_1],
-                         ids=["three-decimals", "not-json", "app-frame-json", "empty", "5-mb",
-                              "version-1"])
+# The values of design format version 2, as a file or the page's autosave held them: the
+# inset is there, but the seat stays' centre spacing at the top (28.6) is where the overlap,
+# top style and cap angle are now.
+VERSION_2_VALUES = {**{k: v for k, v in defaults().items()
+                       if k not in ("ss_overlap", "ss_top_style", "ss_cap_angle")},
+                    "ss_spacing_top": 28.6}
+
+
+def _version_2(tmp_path) -> Path:
+    """A design file of format version 2 (FR-13, FR-5a): refused with the message naming the
+    version, never read with the default overlap."""
+    path = tmp_path / "old.sabcad.json"
+    text = json.dumps({"format_version": 2, "values": VERSION_2_VALUES}, indent=2)
+    path.write_text(text, encoding="utf-8")
+    assert "format_version: expected 4, got 2" in design_from_text(text)[2]
+    return path
+
+
+# The values of design format version 3: today's defaults without the two dropout styles.
+VERSION_3_VALUES = {k: v for k, v in defaults().items()
+                    if k not in ("rear_dropout", "front_dropout")}
+
+
+def _version_3(tmp_path) -> Path:
+    """A design file of format version 3 (FR-13): refused with the message naming the
+    version, never read with the default dropout styles."""
+    path = tmp_path / "old.sabcad.json"
+    text = json.dumps({"format_version": 3, "values": VERSION_3_VALUES}, indent=2)
+    path.write_text(text, encoding="utf-8")
+    assert "format_version: expected 4, got 3" in design_from_text(text)[2]
+    return path
+
+
+@pytest.mark.parametrize("make", [_three_decimals, _not_json, _other_json, _empty, _five_mb,
+                                  _version_1, _version_2, _version_3],
+                         ids=["three-decimals", "not-json", "other-json", "empty", "5-mb",
+                              "version-1", "version-2", "version-3"])
 def test_load_refusals(page, site, tmp_path, make):
     """FR-30, FR-15b: a file that is not a valid design is refused. Its problems show, as the
     core words them, under "Could not load <file name>:"; every input is unchanged; and the
@@ -519,7 +581,7 @@ def test_autosave_unreadable(page, site, tmp_path, text, then):
         wait_text(page, "#numbers", core_text(defaults()))
         screenshot(page, "autosave-unreadable")
         values = {**defaults(), "seat_angle": 74.25}
-        design = tmp_path / "design.scadbike.json"
+        design = tmp_path / "design.sabcad.json"
         design.write_text(to_json(values), encoding="utf-8")
         load(page, design)
         wait_text(page, "#numbers", core_text(values))
@@ -529,14 +591,23 @@ def test_autosave_unreadable(page, site, tmp_path, text, then):
 @pytest.mark.parametrize("payload", [
     VERSION_1_VALUES,
     {"format_version": 1, "values": VERSION_1_VALUES},
-], ids=["version-1-values", "version-1-design"])
+    VERSION_2_VALUES,
+    {"format_version": 2, "values": VERSION_2_VALUES},
+    VERSION_3_VALUES,
+    {"format_version": 3, "values": VERSION_3_VALUES},
+], ids=["version-1-values", "version-1-design", "version-2-values", "version-2-design",
+        "version-3-values", "version-3-design"])
 def test_old_autosave_dropped_with_note(page, site, payload):
-    """FR-31, FR-5: values autosaved before the inset replaced the centre spacing at the BB
-    (design format version 1, with `cs_spacing_bb`), whether as the form's values or as a
-    version-1 design, fail the format check. They are dropped with the note "Saved values
-    were unreadable; defaults restored", never read with the default inset in silence: the
-    form shows the defaults, which are stored, and once the engine is ready the numbers are
-    the defaults' with no warning."""
+    """FR-31, FR-5, FR-5a, FR-13: values autosaved before the dropout styles were added
+    (version 3, without `rear_dropout` and `front_dropout`) are dropped the same way, as are
+    values autosaved before the inset replaced the centre spacing at
+    the BB (design format version 1, with `cs_spacing_bb`), or before the overlap, top style
+    and cap angle replaced the seat stays' spacing at the top (version 2, with
+    `ss_spacing_top`), whether as the form's values or as a design of that version, fail the
+    format check. They are dropped with the note "Saved values were unreadable; defaults
+    restored", never read with the default inset or overlap in silence: the form shows the
+    defaults, which are stored, and once the engine is ready the numbers are the defaults'
+    with no warning."""
     page.goto(site)
     page.wait_for_selector("#inputs details")
     page.evaluate("([key, text]) => localStorage.setItem(key, text)", [STORE, json.dumps(payload)])

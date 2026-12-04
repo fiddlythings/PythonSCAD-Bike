@@ -4,9 +4,7 @@ __pycache__/
 .venv/
 *.egg-info/
 build/
-/frame.json
-/*.scadbike.json
+/*.sabcad.json
 /*.pdf
 /*.stl
-/scadbike-numbers.log
 dist/

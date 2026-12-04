@@ -14,11 +14,11 @@ import pytest
 from conftest import screenshot, wait_ready
 from playwright.sync_api import expect
 
-from scadbike.design_io import to_json
-from scadbike.drawing.sheet import make_pdf
-from scadbike.params import defaults
-from scadbike.validate import check, safe_name
-from scadbike_3d.stl import check_stl
+from sabcad.design_io import to_json
+from sabcad.drawing.sheet import make_pdf
+from sabcad.params import defaults
+from sabcad.validate import check, safe_name
+from sabcad_3d.stl import check_stl
 
 pytestmark = pytest.mark.web
 
@@ -122,11 +122,11 @@ FAILURES = {
                         r"wasm"),
     "engine-data-404": (DATA, _not_found, r"pythonscad\.data", r"404.*pythonscad\.data"),
     "package-file-404": ("**/py/manifest.json",
-                         _manifest_with(lambda files: files.append("scadbike/missing.py")),
-                         r"missing\.py", r"404.*py/scadbike/missing\.py"),
+                         _manifest_with(lambda files: files.append("sabcad/missing.py")),
+                         r"missing\.py", r"404.*py/sabcad/missing\.py"),
     "bridge-import-fails": ("**/py/manifest.json",
-                            _manifest_with(lambda files: files.remove("scadbike/cli.py")),
-                            None, r"ModuleNotFoundError: No module named 'scadbike\.cli'"),
+                            _manifest_with(lambda files: files.remove("sabcad/cli.py")),
+                            None, r"ModuleNotFoundError: No module named 'sabcad\.cli'"),
 }
 
 
@@ -208,7 +208,7 @@ def test_worker_queue_and_files(page, site, tmp_path):
     update = reply(3)
     assert update["ok"] and update["problems"] == [] and update["side_svg"].startswith("<svg")
     files = {m["id"]: m for m in seen if m["type"] == "file"}
-    names = {4: f"{stem}.pdf", 5: f"{stem}.scadbike.json", 7: f"{stem}.stl"}
+    names = {4: f"{stem}.pdf", 5: f"{stem}.sabcad.json", 7: f"{stem}.stl"}
     for id_, name in names.items():
         assert files[id_]["name"] == name and files[id_]["isBytes"]
         assert reply(id_) == {"id": id_, "ok": True, "file": name}

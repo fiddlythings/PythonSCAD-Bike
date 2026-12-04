@@ -4,7 +4,7 @@
 """How a deployed copy serves the page's files (PRD FR-34), checked over HTTP, no browser.
 
 These tests check the server, not the build, so they run only against a deployed copy, such
-as the container in deploy/: set SCADBIKE_WEB_URL to its address. They are skipped
+as the container in deploy/: set SABCAD_WEB_URL to its address. They are skipped
 otherwise, because the local test server in conftest.py is not what gets deployed.
 """
 
@@ -29,7 +29,7 @@ TYPES = {
     "app.js": {"text/javascript", "application/javascript"},
     "version.json": {"application/json"},
     "style.css": {"text/css"},
-    "py/scadbike/__init__.py": {"text/x-python", "text/plain"},
+    "py/sabcad/__init__.py": {"text/x-python", "text/plain"},
     "engine/pythonscad.wasm": {"application/wasm"},
     "engine/pythonscad.data": {"application/octet-stream"},
 }

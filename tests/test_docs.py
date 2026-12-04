@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from scadbike import design_io
-from scadbike.params import defaults
-from scadbike.validate import check
+from sabcad import design_io
+from sabcad.params import defaults
+from sabcad.validate import check
 
 REPO = Path(__file__).resolve().parents[1]
 EXAMPLES = {"example-diamond": ("diamond", "Example diamond"),
@@ -23,7 +23,7 @@ def test_example_design_is_current_and_valid(stem):
     defaults with only its layout and design name set, so a change to the defaults that
     is not carried into the examples fails here."""
     layout, name = EXAMPLES[stem]
-    values = design_io.load(REPO / "docs" / "example" / f"{stem}.scadbike.json")
+    values = design_io.load(REPO / "docs" / "example" / f"{stem}.sabcad.json")
     assert values == dict(defaults(), layout=layout, design_name=name)
     frame, problems = check(values)
     assert problems == [] and frame is not None
@@ -36,11 +36,25 @@ def test_example_pdfs_exist():
         assert pdf.read_bytes().startswith(b"%PDF-")
 
 
-def test_readme_has_web_section():
-    """FR-24: the README has a "Try it in the browser" section, on building and serving the
-    web version yourself (6.7)."""
+def test_readme_leads_with_the_web_page():
+    """FR-24: the first section after the title block is "What it looks like", and the
+    browser section comes before the command line one."""
     text = (REPO / "README.md").read_text()
-    assert re.search(r"^## Try it in the browser$", text, re.MULTILINE)
+    h2 = re.findall(r"^## (.+)$", text, re.MULTILINE)
+    assert h2[0] == "What it looks like"
+    assert h2.index("Using it in the browser") < h2.index("Command line")
+
+
+def test_readme_has_no_app_section():
+    """FR-24: the desktop app is retired; the README names neither it nor its keys, nor a
+    drafting marker. (Its entry file, AppImage and subcommand are checked, in every tracked
+    file, by test_retired_app.py.)"""
+    text = (REPO / "README.md").read_text()
+    for stale in ("desktop app", "PythonSCAD app", "F5", "F6", "frame.json"):
+        assert stale not in text, stale
+    # the draft's own markers, as HTML comments
+    assert "name pending rename decision" not in text
+    assert not re.search(r"<!--[^>]*\b(DRAFT|changes note)\b", text, re.IGNORECASE)
 
 
 def test_readme_links_resolve():
@@ -49,5 +63,8 @@ def test_readme_links_resolve():
     text = (REPO / "README.md").read_text()
     targets = [t for t in re.findall(r"\]\(([^)\s]+)\)", text) if "://" not in t]
     assert targets, "README has no relative links"
-    missing = [t for t in targets if not (REPO / t).is_file()]
+    anchors = {re.sub(r"[^a-z0-9 -]", "", h.lower()).replace(" ", "-")
+               for h in re.findall(r"^#{1,6} (.+)$", text, re.MULTILINE)}
+    missing = [t for t in targets
+               if (t[1:] not in anchors if t.startswith("#") else not (REPO / t).is_file())]
     assert missing == []

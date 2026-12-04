@@ -6,9 +6,9 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "scadbike"
+name = "sabcad"
 version = "0.1.0"
-description = "Parametric bicycle frame designer for PythonSCAD"
+description = "Sketch-A-Bike CAD: a parametric bicycle frame designer for the web and the command line"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "GPL-2.0-or-later"
@@ -19,17 +19,16 @@ dependencies = []
 dev = ["pytest", "pythonscad>=1.2.2", "python-xlib", "playwright"]
 
 [project.scripts]
-scadbike = "scadbike.cli:main"
+sabcad = "sabcad.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["scadbike*", "scadbike_3d*", "scadbike_app*", "scadbike_web*"]
+include = ["sabcad*", "sabcad_3d*", "sabcad_web*"]
 
 [tool.pytest.ini_options]
 # Run from the repository root: temporary test files go in its git-ignored tmp/, not /tmp.
-addopts = "-m 'not app and not web' --basetemp=tmp/pytest"
+addopts = "-m 'not web' --basetemp=tmp/pytest"
 testpaths = ["tests"]
 markers = [
-    "app: needs the PythonSCAD AppImage and Xvfb",
     "web: needs the built web page (tools/build_web.py) and Playwright browsers",
     "pythonscad: needs the pythonscad pip module",
     "webgl: draws with WebGL; Firefox runs in a window on a private Xvfb display",

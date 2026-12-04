@@ -16,8 +16,8 @@ import pdf_tools
 import pytest
 
 from data.reference_frames import HW1, HW2, PUBLISHED_FRAMES, actual_top_tube
-from scadbike import __version__
-from scadbike.drawing.dims import (
+from sabcad import __version__
+from sabcad.drawing.dims import (
     along_label,
     angle_dim,
     axle_mark,
@@ -25,10 +25,10 @@ from scadbike.drawing.dims import (
     linear_dim,
     upright,
 )
-from scadbike.drawing.primitives import Arc, Circle, Line, Marked, Text, View, text_width
-from scadbike.drawing.sheet import make_pdf, title_numbers
-from scadbike.outputs import check_pdf
-from scadbike.solve import solve
+from sabcad.drawing.primitives import Arc, Circle, Line, Marked, Text, View, text_width
+from sabcad.drawing.sheet import make_pdf, title_numbers
+from sabcad.outputs import check_pdf
+from sabcad.solve import solve
 
 PT = 72 / 25.4
 TODAY = "2026-12-01"
@@ -489,7 +489,7 @@ def test_title_block(hw1):
     _, path, _ = hw1
     check_pdf(path, 3)
     text = pdf_tools.text(path, page=2)
-    for s in ("HW-1", f"Date: {TODAY}", "Layout: diamond", f"Version: {__version__}",
+    for s in ("HW-1", f"Date: {TODAY}", "Layout: diamond", f"Sketch-A-Bike CAD {__version__}",
               "Print at 100 % / actual size", "Trail", "63.2", "Front centre", "598.1"):
         assert s in text, s
 
@@ -519,6 +519,24 @@ def test_title_block_chainstay_spacing_at_bb(hw1):
     labels = list(title_numbers(solve(HW1["values"]).numbers))
     assert labels.index("Chainstay spacing at BB") == labels.index(
         "Chainstay tube, true 3D") + 1
+
+
+def test_title_block_seat_stay_top_numbers(hw1):
+    """FR-5a, FR-20, FR-21: the seat stays' spacing at the top and their overlap are in the
+    title block of every page, as in the numbers panel (HW-1: 28.6 and 8.0, the defaults'
+    overlap): the band grows by rows to hold them. The length to tip is dimensioned on
+    page 3 only, so neither lists it."""
+    numbers = solve(HW1["values"]).numbers
+    assert {"ss_spacing_top", "ss_overlap", "seat_stay_tip"} <= set(numbers)
+    listed = title_numbers(numbers)
+    assert listed["Seat stay spacing at top"] == pytest.approx(28.6)
+    assert listed["Seat stay overlap"] == pytest.approx(8.0)
+    assert "seat_stay_tip" not in listed and "Seat stay length to tip" not in listed
+    _, path, _ = hw1
+    for page in (1, 2, 3):
+        text = pdf_tools.text(path, page=page)
+        assert re.search(r"Seat stay spacing at top\s+28\.6", text), page
+        assert re.search(r"Seat stay overlap\s+8\.0", text), page
 
 
 def test_title_block_one_down_tube_row(hw1):

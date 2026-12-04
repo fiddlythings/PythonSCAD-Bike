@@ -16,8 +16,8 @@ from pathlib import Path
 
 import pytest
 
-import scadbike
-from scadbike.params import GROUPS, PARAMS
+import sabcad
+from sabcad.params import GROUPS, PARAMS
 
 ROOT = Path(__file__).resolve().parent.parent
 _spec = importlib.util.spec_from_file_location("build_web", ROOT / "tools" / "build_web.py")
@@ -73,11 +73,11 @@ def lock(engine, release_zip):
 
 @pytest.fixture
 def home(tmp_path, monkeypatch):
-    """No SCADBIKE_ENGINE_DIR, and a home folder of the test's own; returns the folder
+    """No SABCAD_ENGINE_DIR, and a home folder of the test's own; returns the folder
     that holds the build's engine caches."""
-    monkeypatch.delenv("SCADBIKE_ENGINE_DIR", raising=False)
+    monkeypatch.delenv("SABCAD_ENGINE_DIR", raising=False)
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
-    return tmp_path / "home" / ".cache" / "scadbike" / "engine"
+    return tmp_path / "home" / ".cache" / "sabcad" / "engine"
 
 
 def cache_of(home: Path, lock: dict) -> Path:
@@ -124,9 +124,25 @@ def test_params_json_matches_params(built):
     assert data["params"][2] == {
         "name": p.name, "label": p.label, "unit": p.unit, "default": p.default,
         "minimum": p.minimum, "maximum": p.maximum, "step": p.step, "group": p.group,
-        "choices": None, "hint": None}
+        "choices": None, "choice_labels": None, "hint": None}
     layout = next(q for q in data["params"] if q["name"] == "layout")
     assert layout["choices"] == ["diamond", "hellenic"]
+
+
+def test_params_json_carries_choice_labels(built):
+    """FR-27, FR-15b, FR-11: each choice goes to the page with its label, the one source
+    being params; inputs that are not choices carry none. Layout's are Diamond and
+    Hellenic; the rear dropout's are its four 5.2 labels, in its choices' order."""
+    data = json.loads((built / "params.json").read_text())
+    assert {q["name"]: q["choice_labels"] for q in data["params"]} == {
+        p.name: list(p.choice_labels) if p.choice_labels else None for p in PARAMS}
+    by_name = {q["name"]: q for q in data["params"]}
+    assert by_name["layout"]["choice_labels"] == ["Diamond", "Hellenic"]
+    assert by_name["rear_dropout"]["choices"] == ["vertical_hanger", "vertical", "track",
+                                                  "plate"]
+    assert by_name["rear_dropout"]["choice_labels"] == [
+        "Vertical, with derailleur hanger", "Vertical, no hanger", "Track end, rear-facing",
+        "Plate (simple block)"]
 
 
 def test_params_json_carries_hints(built):
@@ -140,15 +156,16 @@ def test_params_json_carries_hints(built):
 
 def test_manifest_lists_exact_packages(built):
     """FR-26: the manifest lists every .py of the three packages, sorted, no caches."""
+    packages = ("sabcad", "sabcad_3d", "sabcad_web")
     expected = sorted(
         p.relative_to(ROOT).as_posix()
-        for pkg in ("scadbike", "scadbike_3d", "scadbike_web")
+        for pkg in packages
         for p in (ROOT / pkg).rglob("*.py")
         if "__pycache__" not in p.parts
     )
     manifest = json.loads((built / "py" / "manifest.json").read_text())
     assert manifest["files"] == expected
-    assert not any(f.startswith("scadbike_app") for f in expected)
+    assert {f.split("/")[0] for f in expected} == set(packages)
     for f in expected:
         assert (built / "py" / f).read_bytes() == (ROOT / f).read_bytes()
 
@@ -215,7 +232,7 @@ def test_version_json(built, lock):
     the upstream repository, the release tag and commit, the files' date and sha256."""
     v = json.loads((built / "version.json").read_text())
     assert v == {
-        "scadbike": scadbike.__version__,
+        "sabcad": sabcad.__version__,
         "engine": {
             "source": lock["upstream"],
             "release": lock["release"],
@@ -238,7 +255,7 @@ def test_output_readable_by_a_server(tmp_path, engine, lock):
         os.umask(old)
     modes = {p.relative_to(out).as_posix(): p.stat().st_mode & 0o777 for p in out.rglob("*")}
     assert out.stat().st_mode & 0o777 == 0o755
-    assert {name for name in modes if (out / name).is_dir()} >= {"engine", "py", "py/scadbike"}
+    assert {name for name in modes if (out / name).is_dir()} >= {"engine", "py", "py/sabcad"}
     wrong = {name: oct(mode) for name, mode in modes.items()
              if mode != (0o755 if (out / name).is_dir() else 0o644)}
     assert wrong == {}
@@ -259,8 +276,8 @@ def test_web_files_copied_except_lock(tmp_path, engine, lock, monkeypatch):
 
 
 def test_engine_dir_from_environment(tmp_path, engine, lock, monkeypatch):
-    """FR-34: SCADBIKE_ENGINE_DIR names the local engine folder."""
-    monkeypatch.setenv("SCADBIKE_ENGINE_DIR", str(engine))
+    """FR-34: SABCAD_ENGINE_DIR names the local engine folder."""
+    monkeypatch.setenv("SABCAD_ENGINE_DIR", str(engine))
     out = build_web.build(tmp_path / "out", lock=lock)
     assert (out / "engine" / "pythonscad.wasm").exists()
 
@@ -462,7 +479,7 @@ def test_real_lock_matches_pin():
 
 def test_missing_package_refuses(tmp_path, engine, lock, monkeypatch):
     """FR-26: a missing package is a BuildError naming it; nothing is written."""
-    monkeypatch.setattr(build_web, "PACKAGES", ("scadbike", "no_such_package"))
+    monkeypatch.setattr(build_web, "PACKAGES", ("sabcad", "no_such_package"))
     with pytest.raises(build_web.BuildError, match="no_such_package"):
         build_web.build(tmp_path / "out", engine, lock)
     assert [p.name for p in tmp_path.iterdir()] == ["engine_src"]
@@ -632,7 +649,7 @@ def test_bridge_imports_only_shipped_packages():
     import subprocess
     import sys
 
-    code = "import sys, scadbike_web.bridge; print('\\n'.join(sys.modules))"
+    code = "import sys, sabcad_web.bridge; print('\\n'.join(sys.modules))"
     loaded = subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True,
                             capture_output=True, text=True).stdout.split()
     ours = {p.parent.name for p in ROOT.glob("*/__init__.py")}

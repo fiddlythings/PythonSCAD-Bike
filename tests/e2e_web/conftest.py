@@ -5,12 +5,12 @@
 
 Every test in this folder is marked `web` and is left out of the default run. Run them with:
 
-    SCADBIKE_ENGINE_DIR=/path/to/engine/files \\
+    SABCAD_ENGINE_DIR=/path/to/engine/files \\
         uv run --extra dev pytest -m web tests/e2e_web
 
 `site` builds the page with tools/build_web.py into a temporary folder and serves it on
 127.0.0.1, sending the large files gzip-encoded from their .gz siblings, as the container in
-deploy/ does. With SCADBIKE_WEB_URL set, the tests use that URL instead (a deployed copy).
+deploy/ does. With SABCAD_WEB_URL set, the tests use that URL instead (a deployed copy).
 `page` runs each test once per required browser, Chromium and Firefox (FR-33). A test can
 run in WebKit instead, which is best effort (section 7): it is skipped, with the reason, where
 WebKit cannot run (not installed, or missing system libraries). Any browser dialog fails the
@@ -41,15 +41,15 @@ from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from playwright.sync_api import expect, sync_playwright
 
-from scadbike.cli import design_from_text
-from scadbike.design_io import FORMAT_VERSION
-from scadbike.numbers import numbers_text
-from scadbike.params import defaults
-from scadbike.validate import Problem, check
+from sabcad.cli import design_from_text
+from sabcad.design_io import FORMAT_VERSION
+from sabcad.numbers import numbers_text
+from sabcad.params import defaults
+from sabcad.validate import Problem, check
 
 REPO = Path(__file__).resolve().parents[2]
-ENGINE_ENV = "SCADBIKE_ENGINE_DIR"
-URL_ENV = "SCADBIKE_WEB_URL"
+ENGINE_ENV = "SABCAD_ENGINE_DIR"
+URL_ENV = "SABCAD_WEB_URL"
 BROWSERS = ("chromium", "firefox")
 BEST_EFFORT = ("webkit",)  # section 7: skipped where it cannot run
 READY_TIMEOUT_MS = 120_000
@@ -57,7 +57,7 @@ SHOTS = REPO / "tmp" / "test-output" / "web"
 # Browsers ask for /favicon.ico on their own; the site has none.
 ALWAYS_ALLOWED = (re.compile(r"/favicon\.ico$"),)
 DOWNLOADS = ("#download-pdf", "#download-stl", "#save-json")
-BRIDGE = "**/py/scadbike_web/bridge.py"
+BRIDGE = "**/py/sabcad_web/bridge.py"
 STL_TIMEOUT_MS = 120_000
 XVFB_SCREEN = "1920x1080x24"
 
@@ -83,12 +83,12 @@ def screenshot(page, name: str, full_page: bool = False) -> Path:
 # --- what the core shows ------------------------------------------------------------------
 
 def core_text(values: dict) -> str:
-    """The app's numbers text for these values: the numbers, or the problems (FR-28)."""
+    """The core's numbers text for these values: the numbers, or the problems (FR-28)."""
     return numbers_text(*check(values))
 
 
 def core_type_problem(values: dict) -> str:
-    """The app's problem text for values that are not all numbers, judged as the command line
+    """The core's problem text for values that are not all numbers, judged as the command line
     judges a design file (FR-13, FR-27)."""
     _, _, problems = design_from_text(
         json.dumps({"format_version": FORMAT_VERSION, "values": values}))

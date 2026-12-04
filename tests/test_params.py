@@ -5,7 +5,8 @@
 
 import pytest
 
-from scadbike import params
+from sabcad import dropouts, params
+from sabcad.stay_tops import STYLES
 
 PRD_5_2_NAMES = [
     "seat_angle", "seat_tube_length", "seat_tube_extension", "top_tube_length",
@@ -22,8 +23,9 @@ TUBE_NAMES = [
 ] + ["bb_shell_od", "bb_shell_width"]
 REAR_FORK_NAMES = [
     "rear_old", "front_old", "cs_inset_bb", "cs_spacing_dropout",
-    "ss_spacing_dropout", "ss_spacing_top", "fork_blade_spacing_crown",
-    "steerer_length_above", "dropout_thickness",
+    "ss_spacing_dropout", "ss_overlap", "ss_top_style", "ss_cap_angle",
+    "fork_blade_spacing_crown",
+    "steerer_length_above", "dropout_thickness", "rear_dropout", "front_dropout",
 ]
 EXTRA_NAMES = ["design_name"]  # used by the title block (FR-20)
 
@@ -43,7 +45,7 @@ def test_names_unique():
 
 
 def test_groups_units_labels():
-    """FR-1: each input has a panel group, a known unit and a plain label."""
+    """FR-1: each input has a form group, a known unit and a plain label."""
     for p in params.PARAMS:
         assert p.group in params.GROUPS, p.name
         assert p.unit in {"mm", "deg", ""}, p.name
@@ -110,7 +112,7 @@ def test_layout_choices():
 
 
 def test_every_number_steps_by_hundredths():
-    """FR-15b: every number input has step 0.01 (the app rounds what the design receives to
+    """FR-15b: every number input has step 0.01 (the form rounds what the design receives to
     the step's decimals); text and choice inputs have no step."""
     for p in params.PARAMS:
         if isinstance(p.default, str):
@@ -150,10 +152,17 @@ EXPECTED = {
     # FR-11: rear O.L.D. + plate thickness, the stay ends on the plate mid-plane
     "cs_spacing_dropout": (141, 60, 200, "Rear triangle"),
     "ss_spacing_dropout": (141, 60, 200, "Rear triangle"),
-    "ss_spacing_top": (28.6, 10, 150, "Rear triangle"),
+    # FR-5a: the seat stays' overlap on the tube they join replaces their centre spacing at
+    # the top, which is derived; the top's style and cap angle.
+    "ss_overlap": (8.0, 1, 60, "Rear triangle"),
+    "ss_top_style": ("capped", None, None, "Rear triangle"),
+    "ss_cap_angle": (0.0, -30, 60, "Rear triangle"),
     "fork_blade_spacing_crown": (70, 30, 150, "Front end"),
     "steerer_length_above": (30, 0, 300, "Front end"),
     "dropout_thickness": (6, 2, 20, "Rear triangle"),
+    # FR-11: the dropout styles, choices with no range.
+    "rear_dropout": ("vertical_hanger", None, None, "Rear triangle"),
+    "front_dropout": ("vertical", None, None, "Front end"),
     # PRD 5.2 lengths: 1-2000, bb_drop 0-200, offsets/extension 0-300, wheels 100-500
     "seat_tube_length": (540, 1, 2000, "Geometry"),
     "seat_tube_extension": (20, 0, 300, "Geometry"),
@@ -198,6 +207,113 @@ def test_chainstay_inset_replaces_spacing_input():
         params.by_name("cs_spacing_bb")
 
 
-def test_only_the_inset_has_a_hint():
-    """FR-15b: a hint is optional; only cs_inset_bb, whose sign needs explaining, has one."""
-    assert [p.name for p in params.PARAMS if p.hint is not None] == ["cs_inset_bb"]
+def test_hints():
+    """FR-15b, FR-5a: a hint is optional. Only the inputs that need explaining have one: the
+    chainstay inset (its sign), the seat stay overlap and the seat stay cap angle."""
+    assert [p.name for p in params.PARAMS if p.hint is not None] == [
+        "cs_inset_bb", "ss_overlap", "ss_cap_angle"]
+
+
+def test_seat_stay_top_inputs():
+    """FR-5a, FR-15b: the seat stay tops are set by three inputs in the Rear triangle group:
+    the overlap (mm, 1-60, default 8.0, which gives today's spacing), the top style (capped
+    or butted, a choice like layout) and the cap angle (degrees, -30 to 60, default 0, square
+    to the stay). Each label and hint is exact."""
+    def row(name):
+        p = params.by_name(name)
+        return (p.label, p.unit, p.default, p.minimum, p.maximum, p.step, p.group, p.choices,
+                p.hint)
+
+    assert row("ss_overlap") == (
+        "Seat stay overlap", "mm", 8.0, 1, 60, 0.01, "Rear triangle", None,
+        "sideways overlap of each stay on the tube it joins")
+    assert row("ss_top_style") == (
+        "Seat stay top", "", "capped", None, None, None, "Rear triangle",
+        ("capped", "butted"), None)
+    assert row("ss_cap_angle") == (
+        "Seat stay cap angle", "deg", 0.0, -30, 60, 0.01, "Rear triangle", None,
+        "0 = square to the stay; + tilts toward level; ignored when butted")
+    assert params.by_name("ss_top_style").choices == STYLES
+
+
+def test_top_spacing_is_not_an_input():
+    """FR-5a: the seat stays' centre spacing at the top is derived from the overlap, so it is
+    no longer an input."""
+    with pytest.raises(KeyError):
+        params.by_name("ss_spacing_top")
+
+
+REAR_DROPOUT_LABELS = ("Vertical, with derailleur hanger", "Vertical, no hanger",
+                       "Track end, rear-facing", "Plate (simple block)")
+
+
+def test_dropout_inputs():
+    """PRD 5.2, FR-11, FR-15b: the rear and front dropout styles are choice inputs with no
+    unit, range, step or hint: the rear in the Rear triangle group right after the dropout
+    thickness, the front in the Front end group right after the front O.L.D. Each label,
+    choice, choice label and default is exact."""
+    def row(name):
+        p = params.by_name(name)
+        return (p.label, p.unit, p.default, p.minimum, p.maximum, p.step, p.group, p.choices,
+                p.choice_labels, p.hint)
+
+    assert row("rear_dropout") == (
+        "Rear dropout", "", "vertical_hanger", None, None, None, "Rear triangle",
+        ("vertical_hanger", "vertical", "track", "plate"), REAR_DROPOUT_LABELS, None)
+    assert row("front_dropout") == (
+        "Front dropout", "", "vertical", None, None, None, "Front end",
+        ("vertical", "plate"), ("Vertical fork end", "Plate (simple block)"), None)
+    assert params.by_name("rear_dropout").choices == dropouts.REAR_STYLES
+    assert params.by_name("front_dropout").choices == dropouts.FRONT_STYLES
+    assert dropouts.PLATE in dropouts.REAR_STYLES and dropouts.PLATE in dropouts.FRONT_STYLES
+    names = [p.name for p in params.PARAMS]
+    assert names[names.index("dropout_thickness") + 1] == "rear_dropout"
+    assert names[names.index("front_old") + 1] == "front_dropout"
+
+
+def test_choice_labels_pair_with_choices():
+    """FR-15b: every choice input carries one label per choice, beside its choices in
+    params (the one source); no other input has labels. Layout keeps "Diamond" and
+    "Hellenic", and the seat stay top "Capped" and "Butted". A Param whose labels do not
+    pair with its choices is refused when it is defined."""
+    for p in params.PARAMS:
+        if p.choices is None:
+            assert p.choice_labels is None, p.name
+        else:
+            assert len(p.choice_labels) == len(p.choices), p.name
+            assert all(isinstance(s, str) and s for s in p.choice_labels), p.name
+    assert params.by_name("layout").choice_labels == ("Diamond", "Hellenic")
+    assert params.by_name("ss_top_style").choice_labels == ("Capped", "Butted")
+    shape = ("pick", "Pick", "", "a", None, None, None, "Layout")
+    for kwargs in (dict(choices=("a", "b"), choice_labels=("A",)),
+                   dict(choices=("a", "b")),
+                   dict(choice_labels=("A", "B")),
+                   dict(choices=("a", "b"), choice_labels=("A", "")),
+                   dict(choices=("a", "b"), choice_labels=("A", 2))):
+        with pytest.raises(ValueError, match="^pick: "):
+            params.Param(*shape, **kwargs)
+    assert params.Param(*shape, choices=("a", "b"), choice_labels=("A", "B")).choice_labels \
+        == ("A", "B")
+
+
+def test_choices_unique_text_with_default_among_them():
+    """FR-15b, FR-2: a choice input's choices are unique text, so no two entries of the
+    form's options can collapse into one, and its default is one of them. A Param that
+    breaks either rule is refused when it is defined, naming the input. Every choice input
+    in PARAMS keeps the rules."""
+    for p in params.PARAMS:
+        if p.choices is not None:
+            assert all(isinstance(c, str) for c in p.choices), p.name
+            assert len(set(p.choices)) == len(p.choices), p.name
+            assert p.default in p.choices, p.name
+
+    def pick(default="a", choices=("a", "b"), labels=("A", "B")):
+        return params.Param("pick", "Pick", "", default, None, None, None, "Layout",
+                            choices=choices, choice_labels=labels)
+
+    assert pick().choices == ("a", "b")
+    for kwargs in (dict(default="c"), dict(default=""), dict(choices=("a", "a")),
+                   dict(choices=("a", 1)), dict(choices=("a", "b", "a"),
+                                                labels=("A", "B", "C"))):
+        with pytest.raises(ValueError, match="^pick: "):
+            pick(**kwargs)

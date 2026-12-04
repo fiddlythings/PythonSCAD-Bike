@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Reagen Ward
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// SCAD-Bike in the browser: the page (PRD section 6.7).
+// Sketch-A-Bike CAD in the browser: the page (PRD section 6.7).
 //
 // The page builds the form from params.json (FR-27), sends the form's values to the engine as
 // they change, and shows what the bridge returns: the frame numbers, the problems and the
@@ -48,7 +48,7 @@ const DEFAULT_TIMEOUT_S = 180;
 const DEBOUNCE_MS = 150;
 const STL_DELAY_MS = 400;             // FR-29: the 3D view asks for the STL this long after
                                       // the last valid update
-const STORE_KEY = 'scadbike.values';  // FR-31
+const STORE_KEY = 'sabcad.values';  // FR-31
 const REVOKE_MS = 60_000;             // a download's Blob URL outlives the browser's reading it
 // The files the page makes (FR-30): the bridge op, its button, and what a refusal calls it.
 const FILES = {
@@ -58,7 +58,7 @@ const FILES = {
 };
 // FR-27: the core, not the page, judges what is typed. A number field sends a number only
 // when its trimmed text is one; anything else goes as typed, "" included, so the core reports
-// it in the app's words. Number(text) alone would not do: Number("") is 0.
+// it in the validator's words. Number(text) alone would not do: Number("") is 0.
 const NUMBER = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
 const LOAD_FAILED = 'The engine could not load.';
 const CRASHED = 'The engine stopped unexpectedly.';
@@ -214,9 +214,9 @@ class Engine {
 const isNumber = (p) => !p.choices && typeof p.default === 'number';
 const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 
-// One field per parameter of params.json (from scadbike.params, the one source), in its
+// One field per parameter of params.json (from sabcad.params, the one source), in its
 // group. Each group is a <details id="group-<slug>">, open; each field is
-// <input|select id="param-<name>" name="<name>">, labelled as the app labels it.
+// <input|select id="param-<name>" name="<name>">, labelled as the form labels it.
 class Form {
   constructor(root, {params, groups}) {
     this.params = params;
@@ -242,8 +242,9 @@ class Form {
     let input;
     if (p.choices) {
       input = element('select');
-      input.append(...p.choices.map((c) => element('option', {
-        value: c, textContent: c.charAt(0).toUpperCase() + c.slice(1)})));
+      // Each entry shows its choice's label and holds the choice (FR-15b).
+      input.append(...p.choices.map((c, i) => element('option', {
+        value: c, textContent: p.choice_labels[i]})));
     } else {
       input = element('input', {type: 'text', autocomplete: 'off', spellcheck: false});
       if (isNumber(p)) {
@@ -255,7 +256,7 @@ class Form {
     }
     Object.assign(input, {id, name: p.name});
     this.fields.set(p.name, input);
-    const kind = isNumber(p) ? 'number' : 'wide';
+    const kind = p.choices ? 'choice' : isNumber(p) ? 'number' : 'wide';
     const row = element('div', {className: `field ${kind}`});
     row.append(element('label', {htmlFor: id, textContent: p.unit ? `${p.label} (${p.unit})` : p.label}),
                input);
@@ -807,9 +808,9 @@ function internalError(detail) {
   showResult({error: detail});
 }
 
-// The problems (the app's text, in red) or an internal error (FR-32: a traceback from the
+// The problems (the core's text, in red) or an internal error (FR-32: a traceback from the
 // bridge, or an error of the page's own, under Details); neither means the frame is valid.
-// A valid frame may have design warnings (FR-5), in amber, as the app and the PDF word them;
+// A valid frame may have design warnings (FR-5), in amber, as the core words them for the PDF;
 // any other result clears them.
 function showResult({problems = null, error = null, warnings = []}) {
   $('problems').textContent = problems ?? '';
@@ -1060,7 +1061,7 @@ function showMe(selector) {
   focus.focus({preventScroll: true});
 }
 
-// The footer: the SCAD-Bike version, and the date and short sha256 of the engine's files (the
+// The footer: the Sketch-A-Bike CAD version, and the date and short sha256 of the engine's files (the
 // wasm's sha256; its title gives it in full), from version.json, which tools/build_web.py
 // writes. The running engine's own version joins them once it is ready (Engine.receive). The
 // "PythonSCAD source" link goes to the engine's release tag in its repository (FR-34); until
@@ -1069,23 +1070,23 @@ async function loadVersions() {
   try {
     const response = await fetch('version.json', {cache: 'no-cache'});
     if (!response.ok) throw new Error(`${response.status} ${response.statusText}: version.json`);
-    const {scadbike, engine} = await response.json();
+    const {sabcad, engine} = await response.json();
     const wasm = engine?.sha256?.['pythonscad.wasm'];
     const lacking = Object.entries({
-      scadbike, 'engine.last_modified': engine?.last_modified,
+      sabcad, 'engine.last_modified': engine?.last_modified,
       'engine.sha256 of pythonscad.wasm': wasm, 'engine.release': engine?.release,
       'engine.source': engine?.source,
     }).filter(([, value]) => typeof value !== 'string').map(([key]) => key);
     if (lacking.length) throw new Error(`version.json lacks ${lacking.join(', ')}.`);
-    $('version-scadbike').textContent = `SCAD-Bike ${scadbike}`;
+    $('version-sabcad').textContent = `Sketch-A-Bike CAD ${sabcad}`;
     Object.assign($('version-engine'), {
       textContent: `engine files of ${engine.last_modified}, sha256 ${wasm.slice(0, SHORT_SHA)}`,
       title: `pythonscad.wasm sha256 ${wasm}`,
     });
     $('engine-source').href = `${engine.source}/tree/${encodeURIComponent(engine.release)}`;
   } catch (error) {
-    $('version-scadbike').classList.add('load-failed');
-    $('version-scadbike').textContent = `The versions could not load: ${describe(error)}`;
+    $('version-sabcad').classList.add('load-failed');
+    $('version-sabcad').textContent = `The versions could not load: ${describe(error)}`;
   }
 }
 

@@ -10,7 +10,7 @@ running copy; these tests check what the image is built from and whom it runs as
 import re
 from pathlib import Path
 
-CONTAINERFILE = Path(__file__).resolve().parents[1] / "deploy" / "scadbike-web.Containerfile"
+CONTAINERFILE = Path(__file__).resolve().parents[1] / "deploy" / "sabcad-web.Containerfile"
 
 
 def instructions() -> list[tuple[str, str]]:

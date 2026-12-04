@@ -1,7 +1,7 @@
 # Copyright (C) 2026 Reagen Ward
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-# Caddy for the SCAD-Bike web page in a container (PRD FR-34). It serves the static site in
+# Caddy for the Sketch-A-Bike CAD web page in a container (PRD FR-34). It serves the static site in
 # /srv over plain HTTP on port 8080; put an HTTPS reverse proxy in front of it.
 #
 # - precompressed: a file with a .br or .gz sibling goes out as that sibling, encoded, to a

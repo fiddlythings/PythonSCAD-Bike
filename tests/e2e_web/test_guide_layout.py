@@ -23,9 +23,9 @@ import pdf_tools
 from conftest import REPO, download, field, open_ready, screenshot
 from playwright.sync_api import expect
 
-from scadbike.drawing.sheet import make_pdf
-from scadbike.params import defaults
-from scadbike.validate import check
+from sabcad.drawing.sheet import make_pdf
+from sabcad.params import defaults
+from sabcad.validate import check
 
 pytestmark = pytest.mark.web
 
@@ -44,9 +44,9 @@ RELEASE = json.loads((REPO / "web" / "engine.lock.json").read_text())["release"]
 # FR-33: the footer's links, by name: the repository, the licence, the source of the engine
 # served at its release tag (FR-34), and the mitre-template generator of PRD section 2.
 LINKS = {
-    "Source": "https://github.com/fiddlythings/PythonSCAD-Bike",
+    "Source": "https://github.com/fiddlythings/sketchabike-cad",
     "Licence: GPL-2.0-or-later":
-        "https://github.com/fiddlythings/PythonSCAD-Bike/blob/main/LICENSE",
+        "https://github.com/fiddlythings/sketchabike-cad/blob/main/LICENSE",
     "PythonSCAD source (GPL-2.0)": f"{PYTHONSCAD}/tree/{RELEASE}",
     "Mitre templates": "https://miter.sketchabike.com/",
 }
@@ -197,8 +197,8 @@ def test_escape_in_form_keeps_guide(page, site):
 # --- the footer ---------------------------------------------------------------------------
 
 def test_footer_links_and_versions(page, site):
-    """FR-33, FR-34: the footer gives the SCAD-Bike version, and the engine's date and short
-    sha256, as the site's `version.json` has them, and the running engine's version once it
+    """FR-33, FR-34: the footer gives the Sketch-A-Bike CAD version, and the engine's date and
+    short sha256, as the site's `version.json` has them, and the running engine's version once it
     is ready. It links the repository, the licence, the PythonSCAD source of the engine
     served at its release tag (built from `version.json`) and the mitre-template generator,
     as listed."""
@@ -208,7 +208,7 @@ def test_footer_links_and_versions(page, site):
     wasm = engine["sha256"]["pythonscad.wasm"]
     footer = page.locator("footer")
     expect(footer).to_be_in_viewport()
-    expect(footer.locator("#version-scadbike")).to_have_text(f"SCAD-Bike {versions['scadbike']}")
+    expect(footer.locator("#version-sabcad")).to_have_text(f"Sketch-A-Bike CAD {versions['sabcad']}")
     expect(footer.locator("#version-engine")).to_have_text(
         f"engine files of {engine['last_modified']}, sha256 {wasm[:SHORT_SHA]}")
     expect(footer.locator("#version-engine")).to_have_attribute(
@@ -218,6 +218,27 @@ def test_footer_links_and_versions(page, site):
     assert dict(zip([t.strip() for t in links.all_inner_texts()],
                     [a.get_attribute("href") for a in links.all()])) == LINKS
     assert (engine["source"], engine["release"]) == (PYTHONSCAD, RELEASE)
+
+
+def test_footer_stays_on_one_line_at_1280(page, site):
+    """FR-33: with the versions and all four links loaded, the footer at 1280 x 800 is one
+    line: every item sits at the same height (within a pixel), and the footer is no taller
+    than one line of its text plus its padding."""
+    page.set_viewport_size({"width": 1280, "height": 800})
+    open_ready(page, site)
+    expect(page.locator("#version-engine")).not_to_be_empty()
+    boxes = page.locator("footer").evaluate("""(footer) => ({
+      tops: [...footer.children].map((c) => c.getBoundingClientRect().top),
+      bottoms: [...footer.children].map((c) => c.getBoundingClientRect().bottom),
+      height: footer.getBoundingClientRect().height,
+      line: parseFloat(getComputedStyle(footer).lineHeight) ||
+            1.5 * parseFloat(getComputedStyle(footer).fontSize),
+      padding: parseFloat(getComputedStyle(footer).paddingTop) +
+               parseFloat(getComputedStyle(footer).paddingBottom) + 1,
+    })""")
+    assert len(boxes["tops"]) == 7
+    assert max(boxes["tops"]) - min(boxes["tops"]) <= 1, boxes
+    assert boxes["height"] <= boxes["line"] + boxes["padding"] + 4, boxes
 
 
 GUIDE = "**/guide.html"
@@ -245,7 +266,7 @@ def test_versions_without_engine_release_fail_visibly(page, site, key):
     load, naming what is missing, and the source link stays the repository's own page."""
     page.route(VERSIONS, _versions_without(key))
     page.goto(site)
-    expect(page.locator("#version-scadbike")).to_have_text(
+    expect(page.locator("#version-sabcad")).to_have_text(
         re.compile(rf"^The versions could not load: .*version\.json lacks engine\.{key}\b"))
     expect(page.get_by_role("link", name="PythonSCAD source (GPL-2.0)")).to_have_attribute(
         "href", PYTHONSCAD)
@@ -273,7 +294,7 @@ def test_guide_and_versions_fail_visibly(page, site, console):
     page.route(GUIDE, _not_found)
     page.route(VERSIONS, _not_found)
     page.goto(site)
-    expect(page.locator("#version-scadbike")).to_have_text(
+    expect(page.locator("#version-sabcad")).to_have_text(
         re.compile(r"^The versions could not load: .*404"))
     expect(page.get_by_role("link", name="PythonSCAD source (GPL-2.0)")).to_have_attribute(
         "href", PYTHONSCAD)
@@ -305,6 +326,32 @@ def no_sideways_scroll(page) -> None:
       return [root.scrollWidth, root.clientWidth, window.scrollX];
     }""")
     assert widths[0] <= widths[1] and widths[2] == 0, f"scrolls sideways: {widths}"
+
+
+def test_guide_title(page, site):
+    """FR-33: the guide's own page is titled with the product name."""
+    html = page.request.get(f"{site}guide.html").text()
+    assert "<title>Sketch-A-Bike CAD guide</title>" in html
+
+
+@pytest.mark.parametrize("width", [1280, 1000, 700, 390])
+def test_top_bar_title_does_not_overlap_tabs(page, site, width):
+    """FR-33: the page is titled "Sketch-A-Bike CAD"; at every width the top bar's title
+    stays on one line, clear of the buttons beside it, and nothing scrolls sideways. A
+    screenshot of the bar is saved for a check by eye."""
+    page.set_viewport_size({"width": width, "height": 800})
+    open_ready(page, site)
+    assert page.title() == "Sketch-A-Bike CAD"
+    title, actions = box(page, ".topbar h1"), box(page, ".topbar .actions")
+    one_line = page.evaluate(
+        "() => parseFloat(getComputedStyle(document.querySelector('.topbar h1')).fontSize)")
+    assert title["height"] <= one_line * 1.8, "the title wraps"
+    assert not overlap(title, actions), (title, actions)
+    assert title["x"] >= 0 and title["x"] + title["width"] <= width
+    no_sideways_scroll(page)
+    path = screenshot(page, f"top-bar-{width}")
+    browser = path.stem.rsplit("-", 1)[1]
+    page.locator(".topbar").screenshot(path=path.with_name(f"top-bar-only-{width}-{browser}.png"))
 
 
 @pytest.mark.parametrize("context_options", [PHONE], ids=["390x844"])

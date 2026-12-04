@@ -29,7 +29,7 @@ from published manufacturer charts": Merckx AMX-1 54, Time Alpe d'Huez S, Trek X
 
 import math
 
-from scadbike.params import defaults
+from sabcad.params import defaults
 
 
 def _values(**overrides):
@@ -73,7 +73,8 @@ HW1 = {
         "trail": 63.157,
         "bb_height": 270.000,
     },
-    # PRD 5.4; the seat stay lengths are for ss_spacing_top 28.6 (PRD 5.2 default).
+    # PRD 5.4; the seat stay lengths are for ss_overlap 8.0 (PRD 5.2 default), the stays'
+    # spacing at the top 28.6 (FR-5a): the same geometry as before the overlap was an input.
     "seat_stay_junction": (-144.724, 473.371),
     # PRD 5.3/5.4: the chainstay centre spacing at the BB derived from cs_inset_bb.
     "cs_spacing_bb": 47.992,

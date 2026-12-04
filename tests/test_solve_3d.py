@@ -8,12 +8,12 @@ import math
 import pytest
 
 from data.reference_frames import HW1, HW2
-from scadbike import dropouts
-from scadbike.bb_joint import INSET_PARAMS, chainstay_inset
-from scadbike.layouts import along
-from scadbike.model import Vec3
-from scadbike.params import defaults
-from scadbike.solve import SolveError, solve
+from sabcad import dropouts
+from sabcad.bb_joint import INSET_PARAMS, chainstay_inset
+from sabcad.layouts import along
+from sabcad.model import Vec3
+from sabcad.params import defaults
+from sabcad.solve import SolveError, solve
 
 PAIRED = ("cs_bb", "cs_dropout", "ss_top", "ss_dropout", "fork_crown", "fork_dropout")
 
@@ -54,7 +54,7 @@ def test_layout_independence():
             assert d.nodes[name] == pytest.approx(h.nodes[name]), name
     assert d.numbers.keys() == h.numbers.keys()
     for key in d.numbers:
-        if not key.startswith("tube_length:seat_stay"):
+        if not key.startswith(("tube_length:seat_stay", "seat_stay_tip")):
             assert d.numbers[key] == pytest.approx(h.numbers[key]), key
     assert d.numbers["tube_length:seat_stay_l"] != pytest.approx(
         h.numbers["tube_length:seat_stay_l"])
@@ -98,12 +98,14 @@ def test_plate_faces():
 
 
 def test_spacings():
-    """PRD 5.4: stay end nodes sit at y = +/- spacing / 2; at the BB the spacing is the
-    derived number cs_spacing_bb (PRD 5.3)."""
+    """PRD 5.4, FR-5a: stay end nodes sit at y = +/- spacing / 2; at the BB the spacing is
+    the derived number cs_spacing_bb (PRD 5.3), and at the seat stay tops the derived
+    number ss_spacing_top (HW-1: 28.6 + 16 - 2 x 8 = 28.6)."""
     values = HW1["values"]
     f = solve(values)
-    spacings = {"cs_bb": f.numbers["cs_spacing_bb"]}
-    for base, param in (("cs_dropout", "cs_spacing_dropout"), ("ss_top", "ss_spacing_top"),
+    assert f.numbers["ss_spacing_top"] == pytest.approx(28.6, abs=1e-9)
+    spacings = {"cs_bb": f.numbers["cs_spacing_bb"], "ss_top": f.numbers["ss_spacing_top"]}
+    for base, param in (("cs_dropout", "cs_spacing_dropout"),
                         ("ss_dropout", "ss_spacing_dropout")):
         spacings[base] = values[param]
     for base, spacing in spacings.items():
@@ -164,6 +166,75 @@ def test_tubes_and_steerer():
     assert f.numbers["tube_length:steerer"] == pytest.approx(expected, abs=0.01)
     assert math.dist(cr, top) == pytest.approx(expected, abs=0.01)
     assert top[2] > ht[2] and top[0] < ht[0]
+
+
+# --- FR-5a: seat stay tops ------------------------------------------------------------
+
+@pytest.mark.parametrize("overlap, spacing", [(8.0, 28.6), (2.0, 40.6), (16.0, 12.6),
+                                              (14.3, 16.0)])
+def test_top_spacing_from_overlap(overlap, spacing):
+    """FR-5a: the seat stay tops sit at y = +/- ss_spacing_top / 2, the spacing derived from
+    the overlap on the seat tube: 28.6 + 16 - 2 x overlap. The default overlap 8.0 gives
+    today's 28.6; 2 gives 40.6, 16 gives 12.6 and 14.3 gives 16.0 (reference values). The
+    overlap is echoed among the numbers."""
+    f = solve(dict(defaults(), ss_overlap=overlap))
+    assert f.numbers["ss_spacing_top"] == pytest.approx(spacing, abs=1e-9)
+    assert f.numbers["ss_overlap"] == overlap
+    assert f.nodes["ss_top_l"][1] == f.numbers["ss_spacing_top"] / 2
+    assert f.nodes["ss_top_r"][1] == -f.numbers["ss_spacing_top"] / 2
+
+
+def test_hellenic_uses_top_tube():
+    """FR-5a, PRD 5.4: the receiving tube is the top tube on a Hellenic, so its OD sets the
+    spacing there: top tube 31.8 gives 31.8 + 16 - 2 x 8 = 31.8. On a diamond the seat tube
+    receives, so the same top tube leaves the default 28.6."""
+    hellenic = solve(dict(defaults(), layout="hellenic", top_tube_od=31.8))
+    assert hellenic.numbers["ss_spacing_top"] == pytest.approx(31.8, abs=1e-9)
+    diamond = solve(dict(defaults(), top_tube_od=31.8))
+    assert diamond.numbers["ss_spacing_top"] == pytest.approx(28.6, abs=1e-9)
+
+
+def test_spacing_at_or_below_zero_drawn_crossed():
+    """FR-5a: a derived spacing of zero or below is kept as it is, so the stays are drawn
+    crossed: overlap 60 with the default tubes gives 28.6 + 16 - 120 = -75.4, and the left
+    stay's top sits at y = -37.7, right of the mid-plane; overlap 22.3 gives exactly 0."""
+    f = solve(dict(defaults(), ss_overlap=60.0))
+    assert f.numbers["ss_spacing_top"] == pytest.approx(-75.4, abs=1e-9)
+    assert f.nodes["ss_top_l"][1] == pytest.approx(-37.7, abs=1e-9)
+    assert solve(dict(defaults(), ss_overlap=22.3)).numbers["ss_spacing_top"] == \
+        pytest.approx(0.0, abs=1e-9)
+
+
+def test_seat_stay_tip_number():
+    """FR-5a: the numbers carry seat_stay_tip, the seat stay's length to its tip (reference
+    values): at the defaults, capped and square, the stay's true length, 488.3070 on a
+    diamond and 581.2686 on a Hellenic; at overlap 2 with the cap at +30 degrees, 492.2717.
+    A butted top ignores the cap angle."""
+    f = solve(defaults())
+    assert f.numbers["seat_stay_tip"] == pytest.approx(488.3070, abs=0.01)
+    assert f.numbers["seat_stay_tip"] == pytest.approx(f.numbers["tube_length:seat_stay_l"],
+                                                       abs=1e-9)
+    hellenic = solve(dict(defaults(), layout="hellenic"))
+    assert hellenic.numbers["seat_stay_tip"] == pytest.approx(581.2686, abs=0.01)
+    tilted = solve(dict(defaults(), ss_overlap=2.0, ss_cap_angle=30.0))
+    assert tilted.numbers["seat_stay_tip"] == pytest.approx(492.2717, abs=0.01)
+    butted = solve(dict(defaults(), ss_overlap=2.0, ss_cap_angle=30.0, ss_top_style="butted"))
+    assert butted.numbers["seat_stay_tip"] == pytest.approx(
+        butted.numbers["tube_length:seat_stay_l"], abs=1e-9)
+
+
+@pytest.mark.parametrize("changes, name", [
+    ({"ss_top_style": "fastback"}, "ss_top_style"),
+    ({"ss_cap_angle": 90.0}, "ss_cap_angle"),
+    ({"ss_cap_angle": -95.0}, "ss_cap_angle")])
+def test_tip_input_faults_propagate(changes, name):
+    """FR-5a, FR-5: values validation refuses first (an unknown style, a cap angle outside
+    -30 to 60) reach solve() only through a fault in its caller, so solve() does not turn
+    them into a SolveError (a problem with the design): the ValueError propagates, loudly,
+    still naming the input."""
+    with pytest.raises(ValueError, match=name) as e:
+        solve(dict(defaults(), **changes))
+    assert e.type is ValueError
 
 
 def test_unknown_layout():
