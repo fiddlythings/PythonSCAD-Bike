@@ -6,11 +6,9 @@ reach, trail, wheelbase and the other numbers as you go. It handles diamond and 
 layouts, and gives you a three-page PDF layout sheet with 1:1 drawings, a 3D model (STL) and a
 design file you can load again.
 
-<!-- not live yet. When the first production deploy is up, replace the paragraph below with:
-     **Use it at [cad.sketchabike.com](https://cad.sketchabike.com).** -->
-**To use it now,** build the page from source and serve it on your own machine, or host it
-yourself: see [Hosting it yourself](#hosting-it-yourself). The command line needs no web
-server: see [Command line](#command-line).
+**Use it at [cad.sketchabike.com](https://cad.sketchabike.com).** To run it on your own
+machine or host it yourself, see [Hosting it yourself](#hosting-it-yourself). The command line
+needs no web server: see [Command line](#command-line).
 
 For tube mitre templates, use the Sketchabike miter template generator:
 [miter.sketchabike.com](https://miter.sketchabike.com/)

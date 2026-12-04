@@ -631,8 +631,9 @@ IDs are stable; every test names the requirement it covers.
 
 - FR-24. The README is a user guide that stands alone. It covers, in this order:
   - what the tool is, and what it does and does not do (for mitre templates it links the
-    generator named in section 2), with a link to the live site first once production is live (until then it leads with
-    running the page from source or hosting it yourself, and does not link a site that is not up);
+    generator named in section 2). It leads with a link to the live site,
+    https://cad.sketchabike.com, then points to running the page from source or hosting it
+    yourself, and to the command line. It never links a site that is not up;
   - web screenshots (FR-25);
   - use in the browser: the inputs, the warnings, saving and loading designs, and the PDF and
     STL downloads;
